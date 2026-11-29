@@ -113,6 +113,14 @@ let estado = MENU;
 let tEstado = 0; // segundos en el estado actual
 let recentrarEn = 0; // frames que faltan para recentrar (la pose XR tarda un frame en llegar)
 
+// --- Fases de la misión ---
+// Fase 1: destruir el destructor. Fase 2: bajar al planeta y asaltar el
+// castillo: primero sus torretas (alimentan el escudo) y después el núcleo.
+// Solo entonces hay victoria.
+let fase = 1;
+let tCartel = 0; // segundos que le quedan en pantalla al cartel de cambio de fase
+let tRecordatorio = 0;
+
 // --- Hipersalto ---
 let enPlaneta = false; // escenario actual: órbita o superficie
 let cargaSalto = 0; // segundos con el gatillo mantenido apuntando al destino
@@ -151,7 +159,7 @@ function irAMenu() {
   tEstado = 0;
   hud.mostrarMensaje(
     'MISIÓN: DESTRUCTOR',
-    ['Destruye los generadores y después el puente.', 'Pulsa el gatillo para iniciar misión'],
+    ['Fase 1: destruye los generadores y después el puente.', 'Fase 2: salta al planeta y libéralo.', 'Pulsa el gatillo para iniciar misión'],
     undefined,
     AYUDA_CONTROL[entrada.modo],
   );
@@ -161,6 +169,10 @@ function iniciarMision() {
   if (enPlaneta) cambiarLugar(false); // toda misión empieza en órbita
   hipersalto.actualizar(0, 0, 0);
   cargaSalto = 0;
+  fase = 1;
+  planeta.nucleoVulnerable = false;
+  planeta.nucleoDestruido = false;
+  tCartel = 0;
   jugador.reiniciar();
   recentrar(); // la postura con la que aprietas el gatillo es el centro de la palanca
   entrada.reiniciarGases();
@@ -179,7 +191,12 @@ function terminar(victoria) {
   estado = victoria ? VICTORIA : DERROTA;
   tEstado = 0;
   if (victoria) {
-    hud.mostrarMensaje('¡VICTORIA!', ['Crucero enemigo destruido.', '', 'Pulsa el gatillo para reiniciar'], '#8dff8d');
+    hud.mostrarMensaje(
+      '¡PLANETA LIBERADO!',
+      ['Destructor eliminado y núcleo del castillo destruido.', '', 'Pulsa el gatillo para reiniciar'],
+      '#8dff8d',
+    );
+    enemigos.retirada(); // los cazas que quedaban caen con la derrota de su bando
     sonido.reproducir('victoria');
   } else {
     hud.mostrarMensaje('CAZA DESTRUIDO', ['Misión fallida.', '', 'Pulsa el gatillo para reiniciar'], '#ff6a5a');
@@ -188,6 +205,40 @@ function terminar(victoria) {
     sonido.reproducir('derrota');
     sonido.motorActivo(false);
     entrada.pulso('ambos', 1, 600);
+  }
+}
+
+// === Fase 2 =================================================================
+
+/** El destructor ha caído: la partida sigue. Cartel con la nueva orden. */
+function iniciarFase2() {
+  fase = 2;
+  planeta.nucleoVulnerable = true;
+  tCartel = 10;
+  tRecordatorio = 25;
+  hud.mostrarMensaje(
+    'DESTRUCTOR ELIMINADO',
+    [
+      'FASE 2: LIBERA EL PLANETA',
+      'Apunta el morro al planeta y mantén el gatillo para saltar.',
+      'En la superficie, asalta el castillo: sus torretas y después el núcleo.',
+    ],
+    '#8dff8d',
+  );
+  sonido.reproducir('victoria');
+}
+
+/** Cartel temporal y recordatorios de la fase 2 mientras se sigue en órbita. */
+function actualizarFase2(dt) {
+  if (tCartel > 0) {
+    tCartel -= dt;
+    if (tCartel <= 0) hud.ocultarMensaje();
+  }
+  if (enPlaneta) return;
+  tRecordatorio -= dt;
+  if (tRecordatorio <= 0) {
+    tRecordatorio = 25;
+    hud.aviso('FASE 2: APUNTA AL PLANETA Y MANTÉN EL GATILLO', 5, CIAN);
   }
 }
 
@@ -256,6 +307,10 @@ function iniciarSalto(aPlaneta) {
   estado = SALTO;
   tEstado = 0;
   cargaSalto = 0;
+  if (tCartel > 0) {
+    tCartel = 0;
+    hud.ocultarMensaje();
+  }
   salto.aPlaneta = aPlaneta;
   salto.cambiado = false;
   armas.reiniciar(); // nada puede alcanzarte durante el salto
@@ -289,7 +344,9 @@ function actualizarSalto(dt) {
     if (f >= 1) {
       estado = JUGANDO;
       tEstado = 0;
-      if (enPlaneta) hud.aviso('PARA VOLVER: APUNTA AL CIELO Y MANTÉN EL GATILLO', 7, CIAN);
+      if (enPlaneta && fase === 2) {
+        hud.aviso('ASALTA EL CASTILLO: TORRETAS Y DESPUÉS EL NÚCLEO', 7, '#ffd27a');
+      } else if (enPlaneta) hud.aviso('PARA VOLVER: APUNTA AL CIELO Y MANTÉN EL GATILLO', 7, CIAN);
       else hud.aviso('DE VUELTA EN ÓRBITA', 3, CIAN);
     }
   }
@@ -361,6 +418,23 @@ function alEvento(tipo, a, b) {
     case 'torretaDestruida':
       hud.aviso(`TORRETA DESTRUIDA  ·  TOTAL ${a}`, 3, '#8dff8d');
       break;
+    case 'torretaCastillo':
+      if (a > 0) hud.aviso(`TORRETA DEL CASTILLO DESTRUIDA: QUEDAN ${a}`, 3.5, '#8dff8d');
+      break;
+    case 'escudoNucleoCaido':
+      hud.aviso(fase === 2 ? 'ESCUDO CAÍDO: ¡DESTRUYE EL NÚCLEO!' : 'CASTILLO SIN TORRETAS', 6, '#8dff8d');
+      sonido.reproducir('escudoCae', a);
+      sonido.reproducir('alerta');
+      break;
+    case 'nucleoBlindado':
+      hud.aviso(
+        a < 0 ? 'NÚCLEO BLINDADO: ANTES, EL DESTRUCTOR' : `NÚCLEO BLINDADO: QUEDAN ${a} TORRETAS DEL CASTILLO`,
+        2.5, '#ff8a6a',
+      );
+      break;
+    case 'nucleoDestruido':
+      entrada.pulso('ambos', 1, 700);
+      break;
     default:
       break;
   }
@@ -394,7 +468,7 @@ renderer.xr.addEventListener('sessionend', () => {
 
 const datosHud = {
   escudo: 0, casco: 0, objetivos: 0, cazas: 0, rapidez: 0, escudoCrucero: true,
-  enPlaneta: false, altitud: 0, derribadas: 0,
+  enPlaneta: false, altitud: 0, nucleoExpuesto: false, meta: 0,
 };
 let tAnterior = 0;
 let contactoPrevio = false;
@@ -440,8 +514,12 @@ function bucle(tiempoMs) {
       armas.actualizar(dt, jugador, enemigos);
 
       if (!jugador.vivo) terminar(false);
-      else if (enemigos.destruido) terminar(true);
-      else comprobarSalto(dt);
+      else if (fase === 2 && planeta.nucleoDestruido) terminar(true);
+      else {
+        if (fase === 1 && enemigos.destruido) iniciarFase2();
+        if (fase === 2) actualizarFase2(dt);
+        comprobarSalto(dt);
+      }
       break;
     }
 
@@ -476,9 +554,10 @@ function bucle(tiempoMs) {
 
   datosHud.escudo = jugador.escudo;
   datosHud.casco = jugador.casco;
-  datosHud.objetivos = enPlaneta ? planeta.torretasVivas : enemigos.objetivosRestantes;
+  datosHud.objetivos = enPlaneta ? planeta.torretasCastillo : enemigos.objetivosRestantes;
   datosHud.enPlaneta = enPlaneta;
-  datosHud.derribadas = planeta.derribadas;
+  datosHud.nucleoExpuesto = enPlaneta && !planeta.nucleoBlindado;
+  datosHud.meta = fase === 2 ? 1 : 0;
   if (enPlaneta) datosHud.altitud = jugador.pos.y - planeta.altura(jugador.pos.x, jugador.pos.z);
   datosHud.cazas = enemigos.cazasVivos;
   datosHud.rapidez = jugador.rapidez;

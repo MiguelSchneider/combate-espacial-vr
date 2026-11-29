@@ -1160,6 +1160,13 @@ export class Enemigos {
     else this._pausaOleada = Math.max(this._pausaOleada, 4); // un respiro al volver
   }
 
+  /** Fin de la guerra: los cazas que quedan estallan y no llegan más. */
+  retirada() {
+    for (const c of this.cazas) if (c.vivo) this._destruirCaza(c);
+    this._tPersecucion = Infinity;
+    this._cola = 0;
+  }
+
   /** Módulos del crucero que quedan en pie (objetivos del HUD). */
   get objetivosRestantes() {
     let n = 0;

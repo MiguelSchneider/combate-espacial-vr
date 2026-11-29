@@ -111,6 +111,12 @@ const C_ORO = lin(0xe8c23a);
 const C_GEMA = lin(0x4fe0d8);
 const C_QUEMADO = lin(0x4a4038);
 const C_MATORRAL = lin(0x8a7a4a);
+const C_SILLAR = lin(0xa9a69b); // piedra clara de las murallas
+const C_SILLAR2 = lin(0x8e8b82);
+const C_ADOQUIN = lin(0x8a8378);
+const C_LOSA = lin(0x4f5258);
+const C_SAETERA = lin(0x17181b);
+const C_PENDON = lin(0xb3202a);
 let C_PRADO = lin(0x6cbf3c);
 let C_BOSQUE = lin(0x3f8f2e);
 let C_HOJA = lin(0x2f7d27);
@@ -201,10 +207,91 @@ const EXCAVADO = new Map();
 /** Columnas cuyo objeto (árbol, casa...) ha sido destruido. */
 const TALADO = new Set();
 
+// --- Castillo ---------------------------------------------------------------
+// La fortaleza forma parte del mapa de alturas: sus muros SON terreno. Así
+// se dibuja con la misma malla, bloquea la nave y los disparos, y se puede
+// derribar a cañonazos como cualquier otro cubo.
+//
+// Planta (en columnas, desde el centro; Chebyshev = max(|dx|, |dz|)):
+//    0..8   torre del homenaje: anillo de muros con el NÚCLEO en un pedestal
+//    9..14  patio de armas, con casas
+//   15..16  muralla almenada, con torres en esquinas, centros y puerta (al sur)
+//   19..21  foso de agua, con un puente frente a la puerta
+//   22..32  explanada: el terreno se allana y se funde con el natural
+const CAST = { activo: false, x: 0, z: 0, base: 2 };
+const CAST_MURO = 18; // hasta aquí hay estructura
+const CAST_LLANO = 23;
+const CAST_MEZCLA = 9;
+const ALTO_PEDESTAL = 4;
+
+/** Posición de las torretas del castillo: [dx, dz] de la columna que las sostiene. */
+const TORRES_CAST = [
+  [-16, -16], [16, -16], [-16, 16], [16, 16], // esquinas
+  [0, -16], [-16, 0], [16, 0], // centros de los lienzos norte, oeste y este
+  [-3, 16], [3, 16], // torres de la puerta
+];
+/** Casas del patio: esquina [dx, dz] de cada una (ocupan 2 x 2 columnas). */
+const CASAS_CAST = [
+  [-13, -13], [-13, -7], [-13, 2], [11, -13], [11, -6], [11, 3], [-6, -13], [3, -13], [-8, 11], [6, 11],
+];
+
+/** Altura en cubos, sobre el suelo del castillo, de la estructura en (dx, dz). */
+function estructura(dx, dz) {
+  const ax = Math.abs(dx);
+  const az = Math.abs(dz);
+  const m = Math.max(ax, az);
+  const almena = ((dx + dz) & 1) === 0 ? 1 : 0;
+
+  // Torre del homenaje.
+  if (m <= 8) {
+    if (Math.abs(ax - 7) <= 1 && Math.abs(az - 7) <= 1) return 10 + (ax === 7 && az === 7 ? 0 : almena); // torreones
+    if (m >= 6) return 6 + (m === 8 ? almena : 0); // anillo de muros
+    if (m <= 1) return ALTO_PEDESTAL; // pedestal del núcleo
+    return 1; // suelo interior
+  }
+  // Torres de esquina.
+  const ex = Math.abs(ax - 16);
+  const ez = Math.abs(az - 16);
+  if (ex <= 2 && ez <= 2) return 9 + (ex === 2 || ez === 2 ? almena : 0);
+  // Torres en el centro de los lienzos norte, este y oeste.
+  if (ax <= 2 && Math.abs(dz + 16) <= 2) return 7 + (ax === 2 || Math.abs(dz + 16) === 2 ? almena : 0);
+  if (az <= 2 && ex <= 2) return 7 + (az === 2 || ex === 2 ? almena : 0);
+  // Torres de la puerta (sur).
+  if (ax >= 2 && ax <= 4 && Math.abs(dz - 16) <= 2) return 8 + (ax !== 3 || dz !== 16 ? almena : 0);
+  // Muralla.
+  if (m === 15 || m === 16) {
+    if (dz > 0 && ax <= 1) return 0; // hueco de la puerta
+    return 5 + (m === 16 ? almena : 0);
+  }
+  return 0; // patio
+}
+
+/** 1 = esquina de una casa del patio, 2 = columna ocupada por una, 0 = libre. */
+function casaDelPatio(dx, dz) {
+  for (let n = 0; n < CASAS_CAST.length; n++) {
+    const ox = dx - CASAS_CAST[n][0];
+    const oz = dz - CASAS_CAST[n][1];
+    if (ox === 0 && oz === 0) return 1;
+    if (ox >= 0 && ox <= 1 && oz >= 0 && oz <= 1) return 2;
+  }
+  return 0;
+}
+
 /** Altura natural en cubos de la columna (ix, iz). Negativa = bajo el agua. */
 function alturaNatural(ix, iz) {
-  const h = Math.floor(alturaMetros((ix + 0.5) * B, (iz + 0.5) * B) / B);
-  return h < MIN_ALTURA ? MIN_ALTURA : h;
+  let h = Math.floor(alturaMetros((ix + 0.5) * B, (iz + 0.5) * B) / B);
+  if (h < MIN_ALTURA) h = MIN_ALTURA;
+  if (!CAST.activo) return h;
+
+  const dx = ix - CAST.x;
+  const dz = iz - CAST.z;
+  const m = Math.max(Math.abs(dx), Math.abs(dz));
+  if (m > CAST_LLANO + CAST_MEZCLA) return h;
+  if (m <= CAST_MURO) return CAST.base + estructura(dx, dz);
+  if (m >= 19 && m <= 21) return dz > 0 && Math.abs(dx) <= 1 ? CAST.base : -2; // foso, con su puente
+  if (m <= CAST_LLANO) return CAST.base;
+  // Explanada: del suelo del castillo al terreno natural, poco a poco.
+  return Math.round(CAST.base + (h - CAST.base) * ((m - CAST_LLANO) / CAST_MEZCLA));
 }
 
 /** Altura actual: la natural menos lo excavado (nunca por debajo de la orilla). */
@@ -381,6 +468,23 @@ function arbusto(x, y, z, a, b) {
   const r = 3 + Math.floor(a * 3);
   cubo(x - r, y, z - r, x + r, y + r + 1, z + r, b > 0.5 ? C_HOJA : C_HOJA2, 0.8 + b * 0.25);
   return r + 1;
+}
+
+/** Mástil con pendón, para lo alto de las torres. */
+function bandera(x, y, z) {
+  cubo(x - 1, y, z - 1, x + 1, y + 44, z + 1, C_TRONCO, 1);
+  cubo(x + 1, y + 30, z - 1, x + 15, y + 42, z + 1, C_PENDON, 1.1);
+  cubo(x + 15, y + 33, z - 1, x + 20, y + 39, z + 1, C_PENDON, 1);
+}
+
+/** Saetera o ventana: un panel de 4 subunidades de ancho pegado por fuera a una pared. */
+function panel(lado, x0, x1, z0, z1, y0, y1, rgb, s) {
+  const mx = (x0 + x1) >> 1;
+  const mz = (z0 + z1) >> 1;
+  if (lado === 0) paredX1(x1 + 1, y0, y1, mz - 2, mz + 2, rgb, s);
+  else if (lado === 1) paredX0(x0 - 1, y0, y1, mz - 2, mz + 2, rgb, s);
+  else if (lado === 2) paredZ1(z1 + 1, y0, y1, mx - 2, mx + 2, rgb, s);
+  else paredZ0(z0 - 1, y0, y1, mx - 2, mx + 2, rgb, s);
 }
 
 function penasco(x, y, z, a, b, rgb) {
@@ -686,8 +790,9 @@ export class Planeta {
 
   _crearTorretas() {
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this._mallaBases = new THREE.InstancedMesh(geoBaseTorreta(), material, T.max);
-    this._mallaCabezas = new THREE.InstancedMesh(geoCabezaTorreta(), material, T.max);
+    const total = T.max + TORRES_CAST.length;
+    this._mallaBases = new THREE.InstancedMesh(geoBaseTorreta(), material, total);
+    this._mallaCabezas = new THREE.InstancedMesh(geoCabezaTorreta(), material, total);
     for (const m of [this._mallaBases, this._mallaCabezas]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
@@ -705,6 +810,7 @@ export class Planeta {
       this.torretas.push({
         vivo: false,
         ocupada: false, // tiene base en el terreno (aunque esté destruida)
+        castillo: false,
         tipo: 'torreta',
         pos: new THREE.Vector3(), // centro de la cabeza (esfera de colisión)
         base: new THREE.Vector3(),
@@ -718,6 +824,119 @@ export class Planeta {
     }
     /** Casillas cuya torreta ya se destruyó (no reaparece al volver). */
     this._destruidas = new Set();
+
+    // Torretas del castillo: fijas, más duras, y no dependen de los trozos de terreno.
+    for (let i = 0; i < TORRES_CAST.length; i++) {
+      this.torretas.push({
+        vivo: false,
+        ocupada: false,
+        castillo: true,
+        tipo: 'torreta',
+        pos: new THREE.Vector3(),
+        base: new THREE.Vector3(),
+        quat: new THREE.Quaternion(),
+        radio: T.radio,
+        vida: 0,
+        vidaMax: P.castillo.vidaTorreta,
+        enfriamiento: 0,
+        clave: -1,
+      });
+    }
+
+    // Núcleo: el objetivo final. Un cristal de energía en el corazón de la
+    // torre del homenaje, envuelto en un escudo mientras quede una torreta
+    // del castillo en pie. Va en la misma lista para que el radar, la marca
+    // de blanco y los láseres lo traten como un blanco más.
+    this.nucleo = {
+      vivo: false,
+      ocupada: false,
+      castillo: true,
+      tipo: 'nucleo',
+      pos: new THREE.Vector3(),
+      radio: 12,
+      vida: 0,
+      vidaMax: P.castillo.vidaNucleo,
+    };
+    this.torretas.push(this.nucleo);
+    /** Lo fija main.js: el núcleo solo es vulnerable en la fase 2 de la misión. */
+    this.nucleoVulnerable = false;
+    this.nucleoDestruido = false;
+
+    this._cristal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(8, 0),
+      new THREE.MeshBasicMaterial({ color: 0xff3fd0, toneMapped: false, fog: false }),
+    );
+    this._cristal.scale.set(1, 1.6, 1);
+    this._escudoNucleo = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(17, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x49b6ff,
+        transparent: true,
+        opacity: 0.3,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        wireframe: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    this._mallaEscudo = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(17.3, 1),
+      new THREE.MeshBasicMaterial({ color: 0x9fe0ff, wireframe: true, transparent: true, opacity: 0.55, toneMapped: false }),
+    );
+    this.grupo.add(this._cristal, this._escudoNucleo, this._mallaEscudo);
+  }
+
+  /** Torretas del castillo que siguen en pie. */
+  get torretasCastillo() {
+    let n = 0;
+    for (const t of this.torretas) if (t.vivo && t.castillo && t.tipo === 'torreta') n++;
+    return n;
+  }
+
+  /** El núcleo no recibe daño: fuera de la fase 2, o mientras lo cubran las torretas del castillo. */
+  get nucleoBlindado() {
+    return !this.nucleoVulnerable || this.torretasCastillo > 0;
+  }
+
+  /** Elige el emplazamiento del castillo y pone en pie sus defensas. */
+  _levantarCastillo() {
+    // Delante del punto de llegada, a una distancia fija y en un rumbo al azar.
+    const rumbo = Math.random() * Math.PI * 2;
+    const d = P.castillo.distancia;
+    CAST.activo = true;
+    CAST.x = Math.floor((LADO / 2 + Math.sin(rumbo) * d) / B);
+    CAST.z = Math.floor((LADO / 2 + Math.cos(rumbo) * d) / B);
+    CAST.base = 2; // siempre a 16 m sobre el mar: el foso tiene agua y la explanada se adapta
+
+    let k = 0;
+    for (const t of this.torretas) {
+      if (!t.castillo || t.tipo !== 'torreta') continue;
+      const [dx, dz] = TORRES_CAST[k++];
+      t.ocupada = true;
+      t.vivo = true;
+      t.vida = t.vidaMax;
+      t.base.set((CAST.x + dx + 0.5) * B, (CAST.base + estructura(dx, dz)) * B, (CAST.z + dz + 0.5) * B);
+      t.pos.copy(t.base);
+      t.pos.y += 24;
+      t.quat.setFromAxisAngle(ARRIBA, Math.atan2(dx, dz));
+      t.enfriamiento = 1 + Math.random() * T.cadencia;
+    }
+
+    const n = this.nucleo;
+    n.vivo = true;
+    n.vida = n.vidaMax;
+    n.pos.set((CAST.x + 0.5) * B, (CAST.base + ALTO_PEDESTAL) * B + 15, (CAST.z + 0.5) * B);
+    this.nucleoDestruido = false;
+    for (const m of [this._cristal, this._escudoNucleo, this._mallaEscudo]) {
+      m.position.copy(n.pos);
+      m.visible = true;
+    }
+  }
+
+  /** Centro del castillo en el mundo (para orientar la llegada y los avisos). */
+  get posCastillo() {
+    return this.nucleo.pos;
   }
 
   _crearCascotes() {
@@ -827,6 +1046,7 @@ export class Planeta {
     }
     this._destruidas.clear();
     this.derribadas = 0;
+    this._levantarCastillo(); // antes de generar terreno: el castillo forma parte de él
     this._repartirNubes();
     this._recentrar(0, 0);
   }
@@ -843,7 +1063,9 @@ export class Planeta {
     const x = LADO / 2;
     const z = LADO / 2;
     const y = Math.max(P.altitudLlegada, this.altura(x, z) + 260);
-    jugador.situar(x, y, z, Math.random() * Math.PI * 2, -0.16);
+    // Morro hacia el castillo: aparece entre la bruma a los pocos segundos.
+    const c = this.posCastillo;
+    jugador.situar(x, y, z, Math.atan2(-(c.x - x), -(c.z - z)), -0.16);
   }
 
   // === Consultas ===========================================================
@@ -872,7 +1094,7 @@ export class Planeta {
   /** Torretas en pie dentro del alcance de dibujado. */
   get torretasVivas() {
     let n = 0;
-    for (const t of this.torretas) if (t.vivo) n++;
+    for (const t of this.torretas) if (t.vivo && !t.castillo) n++;
     return n;
   }
 
@@ -992,20 +1214,51 @@ export class Planeta {
 
   // === Daño y colisiones ===================================================
 
-  /** @returns {boolean} siempre true: las torretas de tierra no tienen escudo. */
+  /**
+   * Daña una torreta o el núcleo.
+   * @returns {boolean} true si el daño se aplicó; false si lo absorbió el escudo del núcleo.
+   */
   danarTorreta(t, dano) {
     if (!t.vivo) return true;
+
+    if (t.tipo === 'nucleo') {
+      if (this.nucleoBlindado) {
+        // -1 = todavía no toca (fase 1); si no, torretas del castillo que faltan.
+        this.alEvento('nucleoBlindado', this.nucleoVulnerable ? this.torretasCastillo : -1);
+        return false;
+      }
+      t.vida -= dano;
+      if (t.vida <= 0) {
+        t.vivo = false;
+        this.nucleoDestruido = true;
+        this._cristal.visible = false;
+        this.efectos.explosion(t.pos, 3);
+        this.efectos.onda(t.pos, 260);
+        this.crater(t.pos.x, t.pos.z, 5, 4);
+        this._cascotes(t.pos.x, t.pos.y, t.pos.z, C_GEMA, 30, 4);
+        this.alEvento('explosion', t.pos, 3);
+        this.alEvento('nucleoDestruido');
+      }
+      return true;
+    }
+
     t.vida -= dano;
     if (t.vida <= 0) {
       t.vivo = false;
       t.ocupada = false; // el fortín entero desaparece en el cráter
-      this._destruidas.add(t.clave);
       this.derribadas++;
       this.crater(t.base.x, t.base.z, 2, 2);
       this._cascotes(t.base.x, t.base.y + 12, t.base.z, C_ROCA, 26, 3.6);
       this.efectos.explosion(t.pos, 2);
       this.alEvento('explosion', t.pos, 2);
-      this.alEvento('torretaDestruida', this.derribadas);
+      if (t.castillo) {
+        const quedan = this.torretasCastillo;
+        this.alEvento('torretaCastillo', quedan);
+        if (quedan === 0) this.alEvento('escudoNucleoCaido', this.nucleo.pos);
+      } else {
+        this._destruidas.add(t.clave);
+        this.alEvento('torretaDestruida', this.derribadas);
+      }
     }
     return true;
   }
@@ -1139,6 +1392,25 @@ export class Planeta {
       nc++;
     }
 
+    // Núcleo: gira y late; el escudo se ve mientras lo proteja alguna torreta.
+    const n = this.nucleo;
+    if (n.vivo) {
+      const latido = 0.75 + 0.25 * Math.sin(this._tiempo * 5);
+      this._cristal.rotation.y += dt * 1.3;
+      this._cristal.material.color.setRGB(1.0 * latido, 0.25 * latido, 0.82 * latido);
+      this.efectos.resplandor(n.pos, 34, 0.9 * latido, 0.2, 0.7 * latido);
+      const blindado = this.torretasCastillo > 0;
+      this._escudoNucleo.visible = blindado;
+      this._mallaEscudo.visible = blindado;
+      if (blindado) {
+        this._mallaEscudo.rotation.y -= dt * 0.4;
+        this._escudoNucleo.material.opacity = 0.2 + 0.1 * latido;
+      }
+    } else {
+      this._escudoNucleo.visible = false;
+      this._mallaEscudo.visible = false;
+    }
+
     this._mallaBases.count = nb;
     this._mallaCabezas.count = nc;
     if (nb > 0) this._mallaBases.instanceMatrix.needsUpdate = true;
@@ -1254,11 +1526,17 @@ export class Planeta {
       torreJ = 5 + Math.floor(hash(t.cx, t.cz, S + 79) * 22);
       // Se decide con la altura natural: un cráter no hace aparecer ni desaparecer torretas.
       if (alturaNatural(gx0 + torreI, gz0 + torreJ) < 1) torreI = -9;
+      // Ni torretas sueltas ni aldeas dentro del recinto del castillo.
+      if (CAST.activo && Math.max(Math.abs(gx0 + torreI - CAST.x), Math.abs(gz0 + torreJ - CAST.z)) <= CAST_LLANO + 4) torreI = -9;
     }
+    const cercaCastillo =
+      CAST.activo &&
+      Math.abs(gx0 + N / 2 - CAST.x) < CAST_LLANO + N &&
+      Math.abs(gz0 + N / 2 - CAST.z) < CAST_LLANO + N;
 
     // Aldea: algunos trozos reservan solares llanos de 2 x 2 columnas y un huerto.
     _plan.fill(0);
-    if (hash(t.cx, t.cz, S + 140) < P.aldeas) {
+    if (!cercaCastillo && hash(t.cx, t.cz, S + 140) < P.aldeas) {
       const ai = 8 + Math.floor(hash(t.cx, t.cz, S + 141) * 14);
       const aj = 8 + Math.floor(hash(t.cx, t.cz, S + 142) * 14);
       for (let n = 0; n < SOLARES.length; n++) {
@@ -1294,6 +1572,10 @@ export class Planeta {
         const x1 = x0 + SUB;
         const z1 = z0 + SUB;
         const tinte = 0.9 + 0.2 * hash(gx, gz, S + 99);
+        // Posición respecto al castillo (99 = lejos).
+        const cdx = gx - CAST.x;
+        const cdz = gz - CAST.z;
+        const cm = cercaCastillo ? Math.max(Math.abs(cdx), Math.abs(cdz)) : 99;
         const frio = fbm((gx * B) / 2100, (gz * B) / 2100, 2, S + 61) > 0.6;
 
         // --- Agua: una cara plana, más oscura cuanto más hondo; hielo en zonas frías ---
@@ -1352,7 +1634,32 @@ export class Planeta {
         const cFondo = bioma === DESIERTO ? C_ARENISCA : C_PIEDRA;
         // Borde de hierba (o nieve) en lo alto de la pared, como en los juegos de bloques.
         let labio = bioma === PRADO || bioma === BOSQUE || bioma === SABANA || bioma === TUNDRA || bioma === NIEVE;
-        const cLabio = cTop;
+        let cLabio = cTop;
+
+        // --- Castillo: sillares en muros y torres, adoquín en el patio, madera en el puente ---
+        const enCastillo = cm <= CAST_MURO;
+        const est = enCastillo ? estructura(cdx, cdz) : 0;
+        let cFondoCol = cFondo;
+        if (enCastillo) {
+          labio = false;
+          t.bio[c] = ROCA;
+          if (est === 0) {
+            cTop = tinte > 1.03 ? C_SILLAR2 : C_ADOQUIN;
+          } else if (est === 1) {
+            cTop = C_LOSA;
+          } else if (est === ALTO_PEDESTAL && cm <= 1) {
+            cTop = C_GEMA;
+          } else {
+            cTop = (cdx + cdz) & 1 ? C_SILLAR : C_SILLAR2; // damero suave en los adarves
+          }
+          cLado = C_SILLAR;
+          cFondoCol = C_SILLAR2;
+          cLabio = cTop;
+        } else if (cm <= 21 && cm >= 19) {
+          cTop = C_TABLAS; // puente sobre el foso
+          cLado = C_TRONCO;
+          labio = false;
+        }
 
         // Detalle que solo cuesta color: flores, estratos de roca, huertos y quemaduras.
         let brillo = tinte;
@@ -1389,9 +1696,22 @@ export class Planeta {
           let ya = y;
           for (let k = 0; ya > yFin; k++) {
             // A partir del quinto cubo, un solo tramo hasta abajo (acantilados).
-            const yb = k >= 4 ? yFin : Math.max(yFin, ya - SUB);
-            let rgb = k === 0 ? cLado : k < 3 ? (bioma === NIEVE ? C_ROCA : cLado) : cFondo;
-            const s = brillo * (k === 0 ? 1 : 0.92 - 0.04 * Math.min(k, 3));
+            const yb = k >= 4 && !enCastillo ? yFin : Math.max(yFin, ya - SUB);
+            let rgb = k === 0 ? cLado : k < 3 ? (bioma === NIEVE ? C_ROCA : cLado) : cFondoCol;
+            let s = brillo * (k === 0 ? 1 : 0.92 - 0.04 * Math.min(k, 3));
+            if (enCastillo) {
+              // Sillares: cada cubo de muro con su tono, y saeteras o ventanas iluminadas a tramos.
+              const tono = hash(gx * 3 + lado, gz * 3 + k, S + 150);
+              rgb = tono > 0.5 ? C_SILLAR : C_SILLAR2;
+              s = (0.86 + 0.24 * tono) * (k === 0 ? 1 : 0.94);
+              pared(lado, x0, x1, z0, z1, yb, ya, rgb, s);
+              if (ya - yb === SUB && k >= 1 && est >= 5 && tono > 0.62 && ((gx + gz + k) & 1) === 0) {
+                const luz = cm <= 8 && tono > 0.8; // la torre del homenaje tiene ventanas encendidas
+                panel(lado, x0, x1, z0, z1, yb + 4, ya - 3, luz ? C_VENTANA : C_SAETERA, luz ? 1.3 : 1);
+              }
+              ya = yb;
+              continue;
+            }
             if (k === 0 && labio && ya - yb === SUB) {
               pared(lado, x0, x1, z0, z1, yb, ya - 4, rgb, s);
               pared(lado, x0, x1, z0, z1, ya - 4, ya, cLabio, s);
@@ -1407,6 +1727,29 @@ export class Planeta {
             }
             ya = yb;
           }
+        }
+
+        // --- Castillo: pendones en torreones y casas en el patio ---
+        if (cm <= CAST_LLANO) {
+          if (enCastillo && !excavada) {
+            if (est >= 10 && Math.abs(cdx) === 7 && Math.abs(cdz) === 7) bandera(x0 + 8, y, z0 + 8);
+            else if (est === 0 && cm >= 9 && cm <= 14) {
+              const kc = claveCol(gx, gz);
+              if (casaDelPatio(cdx, cdz) === 1 && !(hayTalado && TALADO.has(kc))) {
+                const alto = casa(x0, y, z0, hash(gx, gz, S + 112), hash(gx, gz, S + 113));
+                // Las casas pueden caer a caballo entre dos trozos: solo se anota lo que cabe en este.
+                for (let q = 0; q < 4; q++) {
+                  const qi = i + (q & 1);
+                  const qj = j + (q >> 1);
+                  if (qi < N && qj < N) {
+                    t.obj[qj * N + qi] = alto;
+                    t.ancla[qj * N + qi] = q;
+                  }
+                }
+              }
+            }
+          }
+          continue; // en el recinto y su explanada no crece nada
         }
 
         // --- Casas ---
@@ -1505,7 +1848,7 @@ export class Planeta {
     if (this._destruidas.has(k)) return;
     for (const torre of this.torretas) if (torre.ocupada && torre.clave === k) return; // ya está (reconstrucción)
     for (const torre of this.torretas) {
-      if (torre.ocupada) continue;
+      if (torre.ocupada || torre.castillo) continue;
       const h = t.alt[(j + 1) * BORDE + i + 1];
       torre.ocupada = true;
       torre.vivo = true;

@@ -23,7 +23,7 @@ const CIAN = '#7fe9ff';
 const RADAR_POS = [0.5, -0.265, -0.78]; // sobre la peana del salpicadero (player.js)
 const RADAR_RADIO = 0.095; // metros
 const RADAR_ALCANCE = 1500; // distancia real que corresponde al borde de la esfera
-const RADAR_MAX = 24; // 1 (jugador) + 12 cazas + 9 módulos, con margen
+const RADAR_MAX = 40; // 1 (jugador) + 12 cazas + 9 módulos, con margen
 
 // Color (lineal) de cada tipo de contacto en el radar.
 const COLOR_RADAR = {
@@ -32,8 +32,9 @@ const COLOR_RADAR = {
   torreta: [1, 0.55, 0.1],
   generador: [0.2, 0.8, 1],
   puente: [1, 0.9, 0.25],
+  nucleo: [1, 0.35, 0.9],
 };
-const NOMBRE = { caza: 'CAZA', torreta: 'TORRETA', generador: 'GENERADOR', puente: 'PUENTE' };
+const NOMBRE = { caza: 'CAZA', torreta: 'TORRETA', generador: 'GENERADOR', puente: 'PUENTE', nucleo: 'NÚCLEO' };
 
 // --- Indicador de blanco ---
 const DIST_MARCA = 38; // los corchetes se dibujan a esta distancia de la cabina
@@ -166,7 +167,7 @@ export class Hud {
     c.textAlign = 'left';
     c.font = `600 28px ${FUENTE}`;
     c.fillStyle = '#ffd27a';
-    c.fillText(d.enPlaneta ? `TORRETAS  ${d.objetivos}` : `OBJETIVOS  ${d.objetivos}`, 22, 44);
+    c.fillText(d.enPlaneta ? `CASTILLO  ${d.objetivos}` : `OBJETIVOS  ${d.objetivos}`, 22, 44);
     c.fillStyle = '#ff9a8a';
     c.fillText(`CAZAS  ${d.cazas}`, 320, 44);
 
@@ -177,7 +178,11 @@ export class Hud {
     if (d.enPlaneta) {
       // En la superficie interesa la altura sobre el suelo, no el crucero.
       c.fillStyle = d.altitud < 60 ? '#ff8a6a' : '#8dff8d';
-      c.fillText(`ALTURA  ${d.altitud} m  ·  DERRIBADAS ${d.derribadas}`, 490, 84);
+      c.fillText(`ALTURA ${d.altitud} m  ·  NÚCLEO ${d.nucleoExpuesto ? 'EXPUESTO' : 'BLINDADO'}`, 490, 84);
+    } else if (d.meta) {
+      // Fase 2 en órbita: ya no hay crucero; la orden es bajar al planeta.
+      c.fillStyle = '#ffd27a';
+      c.fillText('FASE 2: SALTA AL PLANETA', 490, 84);
     } else {
       c.fillStyle = d.escudoCrucero ? '#ff8a6a' : '#8dff8d';
       c.fillText(d.escudoCrucero ? 'ESCUDO CRUCERO: ACTIVO' : 'ESCUDO CRUCERO: CAÍDO', 490, 84);
@@ -209,7 +214,7 @@ export class Hud {
         c.fillRect(22, 200, W - 44, 22);
         c.font = `700 18px ${FUENTE}`;
         c.fillStyle = '#ffffff';
-        c.fillText('BLINDADO — DESTRUYE LOS GENERADORES', 32, 217);
+        c.fillText(d.enPlaneta ? 'BLINDADO — DESTRUYE LAS TORRETAS DEL CASTILLO' : 'BLINDADO — DESTRUYE LOS GENERADORES', 32, 217);
       } else {
         c.fillStyle = hostil ? '#ff7a66' : '#7fe9ff';
         c.fillRect(22, 200, (W - 44) * (d.blancoVida / 100), 22);
@@ -416,7 +421,8 @@ export class Hud {
     // Si la mira no apunta a nada, el blanco es el objetivo de misión más
     // cercano: generadores mientras haya escudo, después el puente.
     if (!mejor.ref) {
-      const buscado = enemigos.superficie ? 'torreta' : enemigos.escudoActivo ? 'generador' : 'puente';
+      // En la superficie, el blanco por defecto es el núcleo del castillo: su flecha guía hasta él.
+      const buscado = enemigos.superficie ? 'nucleo' : enemigos.escudoActivo ? 'generador' : 'puente';
       let menor = Infinity;
       let elegido = null;
       for (let i = 0; i < modulos.length; i++) {
@@ -448,7 +454,9 @@ export class Hud {
     b.tipo = mejor.ref ? mejor.tipo : '';
     b.dist = mejor.dist;
     b.vida = mejor.vida;
-    b.blindado = mejor.tipo === 'puente' && enemigos.escudoActivo && !enemigos.superficie;
+    b.blindado = enemigos.superficie
+      ? mejor.tipo === 'nucleo' && enemigos.superficie.nucleoBlindado
+      : mejor.tipo === 'puente' && enemigos.escudoActivo;
     this._colocarMarca();
   }
 
@@ -679,10 +687,9 @@ export class Hud {
     const blancoVida = Math.ceil(b.vida * 20) * 5;
     const enPlaneta = !!d.enPlaneta;
     const altitud = enPlaneta ? Math.max(0, Math.round(d.altitud / 20) * 20) : 0;
-    const derribadas = enPlaneta ? d.derribadas : 0;
     const clave =
       `${d.objetivos}|${d.cazas}|${rapidez}|${d.escudoCrucero}|` +
-      `${b.tipo}|${blancoDist}|${blancoVida}|${b.blindado}|${enPlaneta}|${altitud}|${derribadas}`;
+      `${b.tipo}|${blancoDist}|${blancoVida}|${b.blindado}|${enPlaneta}|${altitud}|${d.nucleoExpuesto}|${d.meta || 0}`;
     if (clave !== this._claveEstado) {
       this._claveEstado = clave;
       this._dibujarEstado({
@@ -692,7 +699,8 @@ export class Hud {
         escudoCrucero: d.escudoCrucero,
         enPlaneta,
         altitud,
-        derribadas,
+        nucleoExpuesto: !!d.nucleoExpuesto,
+        meta: d.meta || 0,
         blancoTipo: b.tipo,
         blancoDist,
         blancoVida,

@@ -88,10 +88,35 @@ Sensibilidad, zona muerta y mano se ajustan en el bloque `control` de `src/confi
 
 ## Objetivo
 
+La misión tiene dos fases y solo hay victoria al completar la segunda.
+
+**Fase 1 — El destructor**
+
 1. Destruye los **2 generadores de escudo** (cúpulas azules: una arriba, otra bajo el casco).
 2. Con los escudos caídos, destruye el **puente de mando** (torre superior).
 3. Las **torretas** (proyectiles rojos lentos) y los **cazas** (ráfagas verdes) son opcionales
    pero peligrosos. Tus escudos se regeneran tras unos segundos sin recibir daño.
+
+**Fase 2 — Liberar el planeta**
+
+Cuando el destructor se parte, un cartel da la nueva orden y la partida continúa: apunta al
+planeta y salta (ver más abajo). Sales del hipersalto con el morro hacia **el castillo**,
+a algo más de un kilómetro; la flecha del blanco te guía hasta él.
+
+- **El castillo** es una fortaleza de cubos: foso con puente, muralla almenada con torres en
+  las esquinas, en los lienzos y en la puerta, patio de armas con casas y, en el centro, la
+  torre del homenaje con torreones y pendones. Forma parte del terreno: es sólido y se
+  puede derribar a cañonazos, muro a muro.
+- **9 torretas** lo defienden desde lo alto de las torres (más duras que las del resto del
+  mundo). Mientras quede una en pie, el **núcleo** está cubierto por un escudo.
+- **El núcleo** es el cristal que brilla dentro de la torre del homenaje. Con el escudo
+  caído, destrúyelo: aparece *¡PLANETA LIBERADO!* y termina la misión.
+
+El panel muestra las torretas del castillo que quedan y si el núcleo está *BLINDADO* o
+*EXPUESTO*. Por todo el planeta siguen las torretas sueltas y los cazas perseguidores. Si
+visitas el planeta durante la fase 1 el castillo ya está allí, pero su núcleo no se puede
+dañar hasta que caiga el destructor. Si te derriban en cualquier fase, la misión empieza de
+nuevo; si vuelves a órbita y saltas otra vez, el mundo (y el castillo) son nuevos.
 
 ## Hipersalto al planeta
 
@@ -130,7 +155,8 @@ gatillo. El crucero te espera tal como lo dejaste.
 
 Ajustes en `CFG.planeta` y `CFG.salto` (`src/config.js`): `radioChunks` (distancia de
 dibujado: 3 = más ligero, 5 = más lejos), `arboles` (densidad de vegetación), `nubes`,
-`aldeas` (frecuencia), dureza de las torretas y ritmo de los perseguidores.
+`aldeas` (frecuencia), `castillo` (distancia y dureza), dureza de las torretas y ritmo
+de los perseguidores.
 
 ## Daños visibles en el destructor
 

@@ -114,6 +114,11 @@ export const CFG = {
     arboles: 1, // densidad de vegetación (0 = sin árboles, 2 = selva)
     altitudLlegada: 470, // altura sobre el mar a la que sales del hipersalto
     nubes: 60,
+    castillo: {
+      distancia: 1150, // metros desde el punto de llegada (queda justo tras la bruma)
+      vidaTorreta: 70,
+      vidaNucleo: 260,
+    },
     aldeas: 0.14, // fracción de trozos de terreno con una aldea
     torretas: {
       probabilidad: 0.22, // fracción de trozos de terreno que tienen una torreta

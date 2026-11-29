@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Combate Espacial VR</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+      canvas { display: block; }
+      #ayuda {
+        position: fixed; left: 12px; top: 12px; padding: 10px 14px;
+        font: 13px/1.5 system-ui, sans-serif; color: #9fe8ff;
+        background: rgba(0, 18, 28, 0.7); border: 1px solid rgba(80, 200, 255, 0.4);
+        border-radius: 6px; pointer-events: none; max-width: 340px;
+      }
+      #ayuda b { color: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="ayuda">
+      <b>Combate Espacial VR</b><br />
+      Quest: pulsa <b>ENTER VR</b>. El mando es la palanca: inclínalo para cabecear y
+      alabear, gira la muñeca para la guiñada, stick para gases, gatillo para disparar.<br />
+      Teclado: <b>W/S</b> cabeceo · <b>A/D</b> alabeo · <b>Q/E</b> o <b>←/→</b> guiñada ·
+      <b>↑/↓</b> acelerador · <b>Espacio</b> disparo/iniciar · <b>M</b> cambia el control.
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

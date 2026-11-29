@@ -1,0 +1,21 @@
+{
+  "name": "meta-quest-space-combat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Combate espacial VR en primera persona para Meta Quest (Three.js + WebXR)",
+  "scripts": {
+    "dev": "vite",
+    "dev:http": "NO_HTTPS=1 vite --port 5184 --bypass-lock",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "bash scripts/deploy.sh"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "vite": "^8.4.0"
+  }
+}

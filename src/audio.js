@@ -198,7 +198,7 @@ export class Sonido {
     this._posOyente.copy(jugador.pos);
 
     // Crucero: suena mientras siga entero.
-    const volCrucero = enCombate && !enemigos.destruido ? 0.9 : 0;
+    const volCrucero = enCombate && !enemigos.destruido && !enemigos.superficie ? 0.9 : 0;
     this._crucero.gan.gain.setTargetAtTime(volCrucero, t, 0.4);
 
     // Reparte los emisores entre los cazas vivos más cercanos.
@@ -243,7 +243,8 @@ export class Sonido {
    * Reproduce un efecto. Con `pos` suena en ese punto del mundo; sin `pos`,
    * suena "dentro de la cabina" (sin espacializar).
    * @param {string} nombre laser | laserEnemigo | torreta | explosion | impacto |
-   *                        chispa | escudo | escudoCae | alerta | victoria | derrota
+   *                        chispa | escudo | escudoCae | alerta | victoria | derrota |
+   *                        cargaSalto | salto
    * @param {THREE.Vector3} [pos] posición en el mundo
    * @param {number} [nivel] tamaño de la explosión (0..3)
    */
@@ -281,6 +282,18 @@ export class Sonido {
         [392, 330, 262, 196].forEach((f, i) =>
           this._barrido(this.salida, 'sawtooth', f, f * 0.9, 0.4, 0.1, t + i * 0.22),
         );
+        break;
+
+      case 'cargaSalto':
+        // Los condensadores del hiperimpulsor se cargan: silbido ascendente.
+        this._barrido(this.salida, 'sawtooth', 70, 1500, 2.1, 0.13, t);
+        this._barrido(this.salida, 'sine', 180, 3200, 2.1, 0.08, t);
+        this._rafagaRuido(this.salida, 2.3, 300, 7000, 0.12, t, 'bandpass');
+        break;
+      case 'salto':
+        // Estampido al entrar y al salir del salto.
+        this._rafagaRuido(this.salida, 1.3, 2600, 50, 0.9, t, 'lowpass');
+        this._barrido(this.salida, 'sine', 130, 24, 1.1, 0.9, t);
         break;
 
       // --- Espacializados ---

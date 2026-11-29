@@ -84,7 +84,7 @@ Sensibilidad, zona muerta y mano se ajustan en el bloque `control` de `src/confi
 ### Teclado (escritorio)
 
 `W` `S` cabeceo · `A` `D` alabeo · `Q` `E` o `←` `→` guiñada · `↑` `↓` acelerador ·
-`Espacio` disparo · `R` recentrar · `M` cambiar esquema.
+`Espacio` disparo · `R` recentrar · `M` cambiar esquema · `H` hipersalto (atajo).
 
 ## Objetivo
 
@@ -92,6 +92,58 @@ Sensibilidad, zona muerta y mano se ajustan en el bloque `control` de `src/confi
 2. Con los escudos caídos, destruye el **puente de mando** (torre superior).
 3. Las **torretas** (proyectiles rojos lentos) y los **cazas** (ráfagas verdes) son opcionales
    pero peligrosos. Tus escudos se regeneran tras unos segundos sin recibir daño.
+
+## Hipersalto al planeta
+
+En pleno combate puedes abandonar la órbita y bajar a la superficie del planeta anillado:
+
+1. **Apunta el morro al planeta** (sin ningún enemigo en el centro de la mira). El HUD
+   avisa: *PLANETA EN RUMBO*.
+2. **Mantén el gatillo** ~1,3 s: el hiperimpulsor se carga (0–100 %) y salta. Soltar el
+   gatillo o desviarte cancela la carga.
+3. Tras el túnel de estelas apareces sobre un **mundo de cubos generado al azar**: distinto
+   en cada visita (relieve, lagos, biomas y hasta el color del cielo y de los bosques).
+
+En la superficie:
+
+- **Terreno infinito** de cubos de 8 m: prados con flores y matas, bosques de robles,
+  abedules, pinos y setas gigantes, sabana, desiertos con cactus, playas con palmeras,
+  tundra con lagos helados, ríos, lagos con nenúfares y cordilleras nevadas con vetas de
+  mineral en la roca. Se genera por trozos alrededor de la nave y se recicla lo que queda atrás.
+- **Aldeas**: grupos de casas (tejado a dos aguas, puerta, ventanas, chimenea) con su huerto.
+- **Aspecto de bloques**: cada cubo lleva una textura de 16 × 16 píxeles sin filtrar, borde
+  de hierba en lo alto de las paredes y sombreado en las esquinas.
+- **Todo se rompe**: cada disparo que toca el suelo arranca cubos (salen cascotes y queda la
+  tierra quemada), y los árboles, cactus y casas desaparecen al alcanzarlos. Insistiendo en
+  un punto se abre un cráter. Las torretas, al estallar, dejan el suyo.
+- **Torretas de tierra** (fortines de piedra con cañón doble) repartidas por el mundo: te
+  disparan los mismos proyectiles rojos lentos que las del crucero. Aparecen en el radar y
+  se destruyen con los láseres; el panel cuenta las derribadas.
+- **Cazas perseguidores**: a los pocos segundos entra una pareja tras de ti y después
+  llegan más, de uno en uno. Esquivan el terreno.
+- **El suelo hace daño**: si lo tocas, la nave rebota y pierde escudo o casco. El panel
+  muestra tu altura sobre el terreno (en rojo por debajo de 60 m).
+- En el cielo se ven el sol y **el anillo del planeta**, cruzando de lado a lado.
+
+Para **volver a órbita**: sube, apunta el morro al cielo (unos 40° o más) y mantén el
+gatillo. El crucero te espera tal como lo dejaste.
+
+Ajustes en `CFG.planeta` y `CFG.salto` (`src/config.js`): `radioChunks` (distancia de
+dibujado: 3 = más ligero, 5 = más lejos), `arboles` (densidad de vegetación), `nubes`,
+`aldeas` (frecuencia), dureza de las torretas y ritmo de los perseguidores.
+
+## Daños visibles en el destructor
+
+Cada disparo que alcanza el crucero **arranca blindaje**: se abre un boquete de bordes
+cúbicos por el que se ve el interior quemado, rodeado de chapa chamuscada y brasas, y sale
+metralla. Si insistes en el mismo punto, el boquete crece (hasta ~12 m en el casco). Pasa
+igual en las torretas, los generadores de escudo y el puente (este último solo cuando ha
+caído la barrera, que mientras tanto absorbe los disparos). Los daños se quedan hasta que
+reinicias la misión, también en los restos a la deriva.
+
+Técnicamente no se modifica la geometría: cada pieza guarda una lista de hasta 24 esferas
+en sus coordenadas locales y el shader del blindaje descarta los píxeles que caen dentro
+(`conDanos` en `src/materiales.js`).
 
 ## Estructura
 
@@ -104,6 +156,8 @@ src/
 ├── weapons.js   Pool instanciado de láseres y colisiones
 ├── enemies.js   Crucero (módulos, torretas, oleadas) y cazas con IA
 ├── effects.js   Cielo, sol, planeta, luces, partículas y resplandores
+├── planeta.js   Superficie: terreno de cubos por trozos, cielo, nubes y torretas
+├── salto.js     Efecto del hipersalto (estelas y fogonazo)
 ├── hud.js       Mira, radar 3D, barras, blanco, avisos y paneles de inicio/fin
 ├── audio.js     Audio espacial sintetizado (Web Audio + PositionalAudio)
 ├── texturas.js  Texturas procedurales: blindaje, cielo, planeta, consolas
@@ -150,6 +204,10 @@ baja en este orden: `relieve: false`, `texturaCasco: 256`, `greebles: 0.5`,
 ## Rendimiento
 
 - ~40 draw calls y ~100.000 triángulos en combate.
+- En la superficie del planeta: ~55 draw calls y entre 90.000 y 170.000 triángulos según
+  el paisaje (medido en escritorio). Cada trozo de terreno es una sola malla con la luz
+  horneada en el color por vértice, sin luces en el shader. Si en el visor va justo, baja
+  `CFG.planeta.radioChunks` a 3.
 - Todo lo repetido va instanciado o en pools fijos (256 láseres, 900 partículas,
   12 cazas, 64 fragmentos): no se reserva memoria durante la partida.
 - Las texturas se generan al cargar: ~1 s en un ordenador de sobremesa, y bastante más

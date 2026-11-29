@@ -205,10 +205,13 @@ export class Armas {
         _p0.z + this._vel[j + 2] * dt,
       );
 
+      // Los disparos enemigos también mueren contra el terreno del planeta
+      // (los del jugador lo hacen dentro de _impactoEnEnemigos).
       const impacto =
         this._bando[i] === BANDO_JUGADOR
           ? this._impactoEnEnemigos(_p0, _p1, this._dano[i], enemigos)
-          : this._impactoEnJugador(_p0, _p1, this._dano[i], jugador);
+          : this._impactoEnJugador(_p0, _p1, this._dano[i], jugador) ||
+            (enemigos.superficie !== null && enemigos.superficie.impacto(_p1));
 
       if (impacto) {
         this._vivo[i] = 0;
@@ -278,7 +281,7 @@ export class Armas {
     }
 
     // 3) Casco indestructible del crucero: absorbe el disparo.
-    if (enemigos.puntoEnCasco(p1)) {
+    if (enemigos.puntoEnCasco(p1, p0)) {
       this.efectos.chispas(p0, 0xff8844, 4);
       this.sonido.reproducir('chispa', p0);
       return true;

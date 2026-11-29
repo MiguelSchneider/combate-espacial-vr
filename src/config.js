@@ -84,6 +84,7 @@ export const CFG = {
     greebles: 1.4, // densidad de detalle sobre el casco del crucero (0 = liso)
     focos: true, // focos que iluminan la panza del destructor
     focosPotencia: 0.8, // intensidad de esos focos
+    danosVisibles: true, // boquetes en el destructor donde impactan los disparos (false = casco indestructible a la vista)
     exposicion: 1.15, // brillo general tras el mapeo de tonos
   },
 
@@ -103,5 +104,40 @@ export const CFG = {
     intervaloDespegue: 0.7, // segundos entre un caza y el siguiente al salir del hangar
     refuerzo: 2, // cazas extra que salen al perder cada generador
     maxVivos: 9, // tope de cazas simultáneos (el pool admite CFG.caza.max)
+  },
+
+  // Superficie del planeta (ver src/planeta.js). Se llega con el hipersalto.
+  planeta: {
+    bloque: 8, // lado de cada cubo del terreno, en metros
+    radioChunks: 4, // distancia de dibujado en trozos de 256 m (3 = más ligero, 5 = más lejos)
+    chunksPorFrame: 1, // trozos de terreno que se generan como mucho por frame en vuelo
+    arboles: 1, // densidad de vegetación (0 = sin árboles, 2 = selva)
+    altitudLlegada: 470, // altura sobre el mar a la que sales del hipersalto
+    nubes: 60,
+    aldeas: 0.14, // fracción de trozos de terreno con una aldea
+    torretas: {
+      probabilidad: 0.22, // fracción de trozos de terreno que tienen una torreta
+      max: 10, // torretas activas a la vez (las lejanas se descartan)
+      vida: 50,
+      radio: 11,
+      alcance: 760,
+      giro: 0.9,
+      cadencia: 2.1,
+      rapidezBala: 170,
+      dano: 12,
+    },
+    cazas: {
+      primera: 9, // segundos desde la llegada hasta que aparecen los perseguidores
+      intervalo: 15, // segundos entre un perseguidor y el siguiente
+      max: 4, // perseguidores simultáneos
+    },
+  },
+
+  // Hipersalto entre la órbita y la superficie.
+  salto: {
+    cono: 0.17, // rad (~10°): margen para considerar que apuntas al planeta
+    carga: 1.3, // segundos manteniendo el gatillo
+    conoRegreso: 0.6, // componente vertical mínima del rumbo para volver a órbita
+    altitudRegreso: 120, // metros sobre el suelo para poder volver
   },
 };

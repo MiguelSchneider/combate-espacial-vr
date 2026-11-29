@@ -352,6 +352,21 @@ export class Jugador {
   }
 
   /**
+   * Teletransporta la nave (hipersalto): nueva posición y rumbo, sin tocar
+   * escudos ni casco. Los giros en curso se cancelan.
+   * @param {number} guinada rumbo en radianes (0 = hacia -Z)
+   * @param {number} cabeceo inclinación del morro (negativo = hacia abajo)
+   */
+  situar(x, y, z, guinada = 0, cabeceo = 0) {
+    this.nave.position.set(x, y, z);
+    this.nave.rotation.set(cabeceo, guinada, 0, 'YXZ');
+    this._vCab = this._vAla = this._vGui = 0;
+    this.adelante.set(0, 0, -1).applyQuaternion(this.nave.quaternion);
+    this.velocidad.copy(this.adelante).multiplyScalar(this.rapidez);
+    this.nave.updateMatrixWorld(true);
+  }
+
+  /**
    * Avanza el modelo de vuelo.
    * @param {number} dt
    * @param {import('./input.js').Entrada|null} entrada null = sin control (nave a la deriva)

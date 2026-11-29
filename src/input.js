@@ -80,6 +80,7 @@ export class Entrada {
     this.recentrarPulsado = false; // clic de stick (o tecla R)
     this.cambioModoPulsado = false; // A/X (o tecla M): solo se usa en el menú
     this.embragado = false; // agarre mantenido en modo palanca
+    this.salto = false; // tecla H: atajo de escritorio para el hipersalto
 
     /** Grupo de la cámara (lo asigna main.js): pasa la pose del mando a ejes de la nave. */
     this.rig = null;
@@ -274,6 +275,7 @@ export class Entrada {
     if (t.has('Space') || t.has('Enter')) disparo = true;
     if (t.has('KeyR')) recentrar = true;
     if (t.has('KeyM')) cambioModo = true;
+    this.salto = t.has('KeyH');
 
     this.cabeceo = limitar(cabeceo);
     this.alabeo = limitar(alabeo);

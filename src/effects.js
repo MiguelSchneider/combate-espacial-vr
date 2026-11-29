@@ -39,7 +39,7 @@ const NIVELES = [
 // Elegidas para que el crucero reciba luz lateral (volumen y contraste) y el
 // planeta se vea en fase, con su terminador día/noche.
 export const DIR_SOL = new THREE.Vector3(0.8, 0.45, 0.4).normalize();
-const POS_PLANETA = new THREE.Vector3(3800, -1500, -4200);
+export const POS_PLANETA = new THREE.Vector3(3800, -1500, -4200);
 const RADIO_PLANETA = 1700;
 
 const TIPO_FUEGO = 0; // color según la edad: blanco -> naranja -> rojo oscuro
@@ -80,11 +80,14 @@ export class Efectos {
     const sol = new THREE.DirectionalLight(0xfff1e0, 4.6);
     sol.position.copy(DIR_SOL);
     escena.add(sol);
-    escena.add(new THREE.HemisphereLight(0x5a6c96, 0x0d0d16, 0.6));
+    this._luzAmbiente = new THREE.HemisphereLight(0x5a6c96, 0x0d0d16, 0.6);
+    escena.add(this._luzAmbiente);
+    this._escena = escena;
 
     // Fondo: cielo procedural.
     const cielo = texturaCielo({ ancho: G.cielo });
     escena.background = cielo;
+    this._cieloEspacio = cielo;
 
     // Entorno para reflejos: el mismo cielo, realzado, con el sol y el brillo
     // azulado del planeta pintados encima. Se prefiltra una sola vez.
@@ -631,6 +634,20 @@ export class Efectos {
     d.t = 0;
     d.dur = 0.3 + radio * 0.007;
     d.radio = radio;
+  }
+
+  /**
+   * Cambia el entorno entre la órbita y la superficie del planeta. En tierra
+   * se oculta todo el fondo espacial (el cielo lo pone planeta.js) y la luz
+   * de relleno sube: bajo una atmósfera las sombras no son negras.
+   * @param {boolean} enPlaneta
+   */
+  ambiente(enPlaneta) {
+    this.fondo.visible = !enPlaneta;
+    this._escena.background = enPlaneta ? null : this._cieloEspacio;
+    this._luzAmbiente.intensity = enPlaneta ? 2.2 : 0.6;
+    this._luzAmbiente.color.set(enPlaneta ? 0xbfd8ff : 0x5a6c96);
+    this._luzAmbiente.groundColor.set(enPlaneta ? 0x6f7a55 : 0x0d0d16);
   }
 
   // --- Ciclo ---------------------------------------------------------------

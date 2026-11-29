@@ -3,6 +3,7 @@
 // bucle principal. Aquí solo se CONECTAN los módulos; la lógica vive en ellos.
 //
 // Estados:  MENU -> JUGANDO -> VICTORIA | DERROTA -> (gatillo) -> JUGANDO
+//           JUGANDO <-> SALTO (hipersalto entre la órbita y la superficie del planeta)
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -10,11 +11,37 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { CFG } from './config.js';
 import { Entrada } from './input.js';
 import { Sonido } from './audio.js';
-import { Efectos } from './effects.js';
+import { Efectos, POS_PLANETA } from './effects.js';
 import { Jugador } from './player.js';
 import { Armas } from './weapons.js';
 import { Enemigos } from './enemies.js';
 import { Hud } from './hud.js';
+import { Planeta } from './planeta.js';
+import { Hipersalto } from './salto.js';
+
+// === Diagnóstico en pantalla ================================================
+// En el visor no hay consola a mano: cualquier error de carga, de WebGL o al
+// pedir la sesión VR se escribe en un recuadro rojo sobre la página 2D.
+function avisarError(texto) {
+  let caja = document.getElementById('errores');
+  if (!caja) {
+    caja = document.createElement('pre');
+    caja.id = 'errores';
+    caja.style.cssText =
+      'position:fixed;left:12px;right:12px;bottom:70px;margin:0;padding:10px 14px;z-index:1000;' +
+      'font:14px/1.4 ui-monospace,monospace;color:#fff;background:rgba(150,20,10,0.92);' +
+      'border-radius:6px;white-space:pre-wrap;max-height:45%;overflow:auto';
+    document.body.appendChild(caja);
+  }
+  caja.textContent += `${texto}\n`;
+}
+window.addEventListener('error', (e) => {
+  const sitio = e.filename ? ` (${e.filename.split('/').pop()}:${e.lineno})` : '';
+  avisarError(`ERROR: ${e.message}${sitio}`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  avisarError(`ERROR (promesa): ${(e.reason && (e.reason.message || e.reason.name)) || e.reason}`);
+});
 
 // === Renderer ===============================================================
 
@@ -30,6 +57,14 @@ renderer.xr.setReferenceSpaceType('local-floor');
 renderer.xr.setFoveation(1); // foveated rendering al máximo: gran ahorro de GPU en Quest
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  avisarError('WebGL: el navegador ha perdido el contexto gráfico (memoria o fallo de la GPU). Recarga la página.');
+});
+// Un shader que no compila en la GPU del visor no lanza excepción: se avisa aquí.
+renderer.debug.onShaderError = (gl, programa, vertice, fragmento) => {
+  const registro = gl.getShaderInfoLog(fragmento) || gl.getShaderInfoLog(vertice) || gl.getProgramInfoLog(programa);
+  avisarError(`SHADER: ${String(registro).slice(0, 400)}`);
+};
 
 const escena = new THREE.Scene();
 
@@ -45,6 +80,8 @@ const sonido = new Sonido(camara, escena); // el oyente va en la cámara: sigue 
 const armas = new Armas(escena, efectos, sonido);
 const enemigos = new Enemigos(escena, armas, efectos);
 const hud = new Hud(jugador.nave);
+const planeta = new Planeta(escena, armas, efectos); // superficie: oculta hasta el primer salto
+const hipersalto = new Hipersalto(jugador.nave);
 entrada.rig = jugador.rigCamara; // para leer la inclinación del mando en ejes de la nave
 
 /** Recoloca la vista en la cabina y toma la postura actual de la mano como centro de la palanca. */
@@ -70,10 +107,24 @@ const MENU = 'menu';
 const JUGANDO = 'jugando';
 const VICTORIA = 'victoria';
 const DERROTA = 'derrota';
+const SALTO = 'salto';
 
 let estado = MENU;
 let tEstado = 0; // segundos en el estado actual
 let recentrarEn = 0; // frames que faltan para recentrar (la pose XR tarda un frame en llegar)
+
+// --- Hipersalto ---
+let enPlaneta = false; // escenario actual: órbita o superficie
+let cargaSalto = 0; // segundos con el gatillo mantenido apuntando al destino
+const salto = { aPlaneta: false, cambiado: false, tCambio: 0 };
+const DIR_PLANETA = POS_PLANETA.clone().normalize(); // el planeta está "en el infinito": solo importa la dirección
+const COS_SALTO = Math.cos(CFG.salto.cono);
+const COS_MIRA = Math.cos(0.3);
+const T_CARGA = 1.9; // las estelas se estiran
+const T_BLANCO = 0.4; // fundido a blanco
+const T_SALIDA = 1.0; // vuelta de la imagen al llegar
+const CIAN = '#7fe9ff';
+const _v = new THREE.Vector3();
 
 // Resumen de controles de cada esquema, para el panel del menú.
 const AYUDA_CONTROL = {
@@ -82,6 +133,7 @@ const AYUDA_CONTROL = {
     'Inclinar: cabeceo y alabeo  ·  Girar la muñeca: guiñada',
     'Stick: gases y timón  ·  Agarre: soltar y recolocar la mano',
     'A/X: aerofreno  ·  B/Y: postcombustión  ·  Clic del stick: recentrar',
+    'Apunta al planeta y mantén el gatillo: hipersalto a la superficie',
     'Pulsa A o X para cambiar a control por sticks',
   ],
   sticks: [
@@ -89,6 +141,7 @@ const AYUDA_CONTROL = {
     'Stick derecho: cabeceo y alabeo',
     'Stick izquierdo: guiñada y acelerador',
     'Gatillos o agarres: disparo  ·  Clic del stick: recentrar',
+    'Apunta al planeta y mantén el gatillo: hipersalto a la superficie',
     'Pulsa A o X para cambiar a control por palanca',
   ],
 };
@@ -105,6 +158,9 @@ function irAMenu() {
 }
 
 function iniciarMision() {
+  if (enPlaneta) cambiarLugar(false); // toda misión empieza en órbita
+  hipersalto.actualizar(0, 0, 0);
+  cargaSalto = 0;
   jugador.reiniciar();
   recentrar(); // la postura con la que aprietas el gatillo es el centro de la palanca
   entrada.reiniciarGases();
@@ -135,6 +191,111 @@ function terminar(victoria) {
   }
 }
 
+// === Hipersalto =============================================================
+
+/** Cambia de escenario en un solo frame (se hace con la pantalla en blanco). */
+function cambiarLugar(aPlaneta) {
+  enPlaneta = aPlaneta;
+  efectos.ambiente(aPlaneta);
+  efectos.reiniciar();
+  armas.reiniciar();
+  planeta.mostrar(aPlaneta);
+  enemigos.irA(aPlaneta ? planeta : null);
+  if (aPlaneta) planeta.colocarJugador(jugador);
+  else jugador.situar(...CFG.jugador.inicio); // de vuelta, frente al crucero
+}
+
+/** ¿Hay algún enemigo cerca del centro de la mira? (entonces el gatillo es para disparar) */
+function enemigoEnMira() {
+  const comprobar = (lista) => {
+    for (let i = 0; i < lista.length; i++) {
+      const e = lista[i];
+      if (!e.vivo) continue;
+      _v.subVectors(e.pos, jugador.pos);
+      const dist = _v.length();
+      if (dist < 3000 && _v.dot(jugador.adelante) > dist * COS_MIRA) return true;
+    }
+    return false;
+  };
+  return comprobar(enemigos.cazas) || comprobar(enemigos.modulos);
+}
+
+/**
+ * Durante el combate: si la nave apunta al destino del salto (el planeta en
+ * órbita; el cielo en la superficie), mantener el gatillo carga el
+ * hiperimpulsor. Soltarlo o desviarse cancela la carga.
+ */
+function comprobarSalto(dt) {
+  let listo;
+  let texto;
+  if (enPlaneta) {
+    const altura = jugador.pos.y - planeta.altura(jugador.pos.x, jugador.pos.z);
+    listo = jugador.adelante.y > CFG.salto.conoRegreso && altura > CFG.salto.altitudRegreso;
+    texto = 'MANTÉN EL GATILLO: VOLVER A ÓRBITA';
+  } else {
+    listo = jugador.adelante.dot(DIR_PLANETA) > COS_SALTO && !enemigoEnMira();
+    texto = 'PLANETA EN RUMBO · MANTÉN EL GATILLO: SALTO';
+  }
+  if (!listo) {
+    cargaSalto = 0;
+    return;
+  }
+  if (!entrada.disparo && !entrada.salto) {
+    cargaSalto = 0;
+    hud.aviso(texto, 0.3, CIAN);
+    return;
+  }
+  cargaSalto += dt * (entrada.salto ? 4 : 1); // la tecla H es un atajo rápido de escritorio
+  const fraccion = Math.min(1, cargaSalto / CFG.salto.carga);
+  hud.aviso(`HIPERIMPULSOR ${Math.floor(fraccion * 5) * 20}%`, 0.3, CIAN);
+  entrada.pulso('ambos', 0.2 + 0.5 * fraccion, 40);
+  if (fraccion >= 1) iniciarSalto(!enPlaneta);
+}
+
+function iniciarSalto(aPlaneta) {
+  estado = SALTO;
+  tEstado = 0;
+  cargaSalto = 0;
+  salto.aPlaneta = aPlaneta;
+  salto.cambiado = false;
+  armas.reiniciar(); // nada puede alcanzarte durante el salto
+  if (aPlaneta) planeta.preparar(); // mundo nuevo: se genera mientras dura el túnel
+  hud.aviso('HIPERSALTO', 2.2, CIAN);
+  sonido.reproducir('cargaSalto');
+}
+
+/** Un frame de la secuencia de salto: estelas, fundido a blanco, cambio y llegada. */
+function actualizarSalto(dt) {
+  jugador.actualizar(dt, null); // sin control: la nave sigue recta
+  let fuerza;
+  let blanco;
+  if (!salto.cambiado) {
+    if (salto.aPlaneta) planeta.generar(3); // el terreno se construye durante el túnel
+    fuerza = Math.min(1, tEstado / T_CARGA);
+    blanco = Math.max(0, Math.min(1, (tEstado - T_CARGA) / T_BLANCO));
+    entrada.pulso('ambos', 0.15 + 0.6 * fuerza, 50);
+    // El cambio espera a que la pantalla esté en blanco y el terreno, listo.
+    if (blanco >= 1 && (!salto.aPlaneta || planeta.pendientes === 0)) {
+      cambiarLugar(salto.aPlaneta);
+      salto.cambiado = true;
+      salto.tCambio = tEstado;
+      sonido.reproducir('salto');
+      entrada.pulso('ambos', 1, 400);
+    }
+  } else {
+    const f = (tEstado - salto.tCambio) / T_SALIDA;
+    fuerza = Math.max(0, 1 - f * 1.5);
+    blanco = Math.max(0, 1 - f);
+    if (f >= 1) {
+      estado = JUGANDO;
+      tEstado = 0;
+      if (enPlaneta) hud.aviso('PARA VOLVER: APUNTA AL CIELO Y MANTÉN EL GATILLO', 7, CIAN);
+      else hud.aviso('DE VUELTA EN ÓRBITA', 3, CIAN);
+    }
+  }
+  hipersalto.actualizar(dt, fuerza, blanco);
+}
+
 // === Conexiones entre módulos (eventos) =====================================
 
 // Vibración corta y seca al disparar.
@@ -149,7 +310,7 @@ jugador.alImpacto = (cantidad, absorbido) => {
   if (jugador.casco < 35) sonido.reproducir('alerta');
 };
 
-enemigos.alEvento = (tipo, a, b) => {
+function alEvento(tipo, a, b) {
   switch (tipo) {
     case 'explosion': {
       sonido.reproducir('explosion', a, b);
@@ -193,10 +354,19 @@ enemigos.alEvento = (tipo, a, b) => {
     case 'oleada':
       if (a > 1 && b > 0) hud.aviso(`OLEADA ${a}: ${b} CAZAS ENTRANTES`, 3, '#ff8a6a');
       break;
+    case 'perseguidores':
+      hud.aviso(a > 1 ? `¡${a} CAZAS TE HAN SEGUIDO!` : 'OTRO CAZA ENTRA EN LA ATMÓSFERA', 3.5, '#ff8a6a');
+      sonido.reproducir('alerta');
+      break;
+    case 'torretaDestruida':
+      hud.aviso(`TORRETA DESTRUIDA  ·  TOTAL ${a}`, 3, '#8dff8d');
+      break;
     default:
       break;
   }
-};
+}
+enemigos.alEvento = alEvento;
+planeta.alEvento = alEvento;
 
 // === Eventos del navegador / sesión XR ======================================
 
@@ -222,7 +392,10 @@ renderer.xr.addEventListener('sessionend', () => {
 
 // === Bucle principal ========================================================
 
-const datosHud = { escudo: 0, casco: 0, objetivos: 0, cazas: 0, rapidez: 0, escudoCrucero: true };
+const datosHud = {
+  escudo: 0, casco: 0, objetivos: 0, cazas: 0, rapidez: 0, escudoCrucero: true,
+  enPlaneta: false, altitud: 0, derribadas: 0,
+};
 let tAnterior = 0;
 let contactoPrevio = false;
 
@@ -268,8 +441,13 @@ function bucle(tiempoMs) {
 
       if (!jugador.vivo) terminar(false);
       else if (enemigos.destruido) terminar(true);
+      else comprobarSalto(dt);
       break;
     }
+
+    case SALTO:
+      actualizarSalto(dt);
+      break;
 
     case VICTORIA:
       // El jugador puede seguir volando entre los restos, ya sin armas.
@@ -291,11 +469,17 @@ function bucle(tiempoMs) {
       break;
   }
 
+  // La superficie se actualiza siempre que se esté en ella (también en el salto de vuelta).
+  if (enPlaneta) planeta.actualizar(dt, jugador, estado === JUGANDO);
+
   efectos.actualizar(dt, jugador.pos);
 
   datosHud.escudo = jugador.escudo;
   datosHud.casco = jugador.casco;
-  datosHud.objetivos = enemigos.objetivosRestantes;
+  datosHud.objetivos = enPlaneta ? planeta.torretasVivas : enemigos.objetivosRestantes;
+  datosHud.enPlaneta = enPlaneta;
+  datosHud.derribadas = planeta.derribadas;
+  if (enPlaneta) datosHud.altitud = jugador.pos.y - planeta.altura(jugador.pos.x, jugador.pos.z);
   datosHud.cazas = enemigos.cazasVivos;
   datosHud.rapidez = jugador.rapidez;
   datosHud.escudoCrucero = enemigos.escudoActivo;
@@ -304,6 +488,7 @@ function bucle(tiempoMs) {
 
   sonido.actualizar(jugador, enemigos, estado !== MENU);
   if (estado === JUGANDO || estado === VICTORIA) sonido.ajustarMotor(jugador.potencia);
+  else if (estado === SALTO) sonido.ajustarMotor(1.6); // el motor aúlla durante el salto
 
   renderer.render(escena, camara);
 }
@@ -314,8 +499,10 @@ renderer.setAnimationLoop(bucle);
 // Acceso desde la consola del navegador para depurar (solo en desarrollo).
 if (import.meta.env.DEV) {
   window.__juego = {
-    CFG, renderer, escena, camara, jugador, enemigos, armas, efectos, hud, entrada, sonido,
+    CFG, renderer, escena, camara, jugador, enemigos, armas, efectos, hud, entrada, sonido, planeta,
     get estado() { return estado; },
+    get enPlaneta() { return enPlaneta; },
     iniciarMision,
+    iniciarSalto,
   };
 }

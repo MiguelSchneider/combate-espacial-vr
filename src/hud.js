@@ -166,16 +166,22 @@ export class Hud {
     c.textAlign = 'left';
     c.font = `600 28px ${FUENTE}`;
     c.fillStyle = '#ffd27a';
-    c.fillText(`OBJETIVOS  ${d.objetivos}`, 22, 44);
+    c.fillText(d.enPlaneta ? `TORRETAS  ${d.objetivos}` : `OBJETIVOS  ${d.objetivos}`, 22, 44);
     c.fillStyle = '#ff9a8a';
     c.fillText(`CAZAS  ${d.cazas}`, 320, 44);
 
     c.font = `500 22px ${FUENTE}`;
     c.fillStyle = CIAN;
     c.fillText(`VEL  ${d.rapidez} m/s`, 22, 84);
-    c.fillStyle = d.escudoCrucero ? '#ff8a6a' : '#8dff8d';
     c.textAlign = 'right';
-    c.fillText(d.escudoCrucero ? 'ESCUDO CRUCERO: ACTIVO' : 'ESCUDO CRUCERO: CAÍDO', 490, 84);
+    if (d.enPlaneta) {
+      // En la superficie interesa la altura sobre el suelo, no el crucero.
+      c.fillStyle = d.altitud < 60 ? '#ff8a6a' : '#8dff8d';
+      c.fillText(`ALTURA  ${d.altitud} m  ·  DERRIBADAS ${d.derribadas}`, 490, 84);
+    } else {
+      c.fillStyle = d.escudoCrucero ? '#ff8a6a' : '#8dff8d';
+      c.fillText(d.escudoCrucero ? 'ESCUDO CRUCERO: ACTIVO' : 'ESCUDO CRUCERO: CAÍDO', 490, 84);
+    }
 
     // Separador y bloque del blanco actual.
     c.fillStyle = 'rgba(127, 233, 255, 0.35)';
@@ -410,7 +416,7 @@ export class Hud {
     // Si la mira no apunta a nada, el blanco es el objetivo de misión más
     // cercano: generadores mientras haya escudo, después el puente.
     if (!mejor.ref) {
-      const buscado = enemigos.escudoActivo ? 'generador' : 'puente';
+      const buscado = enemigos.superficie ? 'torreta' : enemigos.escudoActivo ? 'generador' : 'puente';
       let menor = Infinity;
       let elegido = null;
       for (let i = 0; i < modulos.length; i++) {
@@ -442,7 +448,7 @@ export class Hud {
     b.tipo = mejor.ref ? mejor.tipo : '';
     b.dist = mejor.dist;
     b.vida = mejor.vida;
-    b.blindado = mejor.tipo === 'puente' && enemigos.escudoActivo;
+    b.blindado = mejor.tipo === 'puente' && enemigos.escudoActivo && !enemigos.superficie;
     this._colocarMarca();
   }
 
@@ -545,6 +551,11 @@ export class Hud {
     const { ctx: c, canvas, textura } = this._aviso;
     c.clearRect(0, 0, canvas.width, canvas.height);
     c.font = `700 44px ${FUENTE}`;
+    // Los textos largos se encogen lo justo para caber en el lienzo.
+    const ancho = c.measureText(texto).width;
+    if (ancho > canvas.width - 40) {
+      c.font = `700 ${Math.floor((44 * (canvas.width - 40)) / ancho)}px ${FUENTE}`;
+    }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.lineWidth = 8;
@@ -666,9 +677,12 @@ export class Hud {
     const rapidez = Math.round(d.rapidez / 5) * 5;
     const blancoDist = Math.round(b.dist / 20) * 20;
     const blancoVida = Math.ceil(b.vida * 20) * 5;
+    const enPlaneta = !!d.enPlaneta;
+    const altitud = enPlaneta ? Math.max(0, Math.round(d.altitud / 20) * 20) : 0;
+    const derribadas = enPlaneta ? d.derribadas : 0;
     const clave =
       `${d.objetivos}|${d.cazas}|${rapidez}|${d.escudoCrucero}|` +
-      `${b.tipo}|${blancoDist}|${blancoVida}|${b.blindado}`;
+      `${b.tipo}|${blancoDist}|${blancoVida}|${b.blindado}|${enPlaneta}|${altitud}|${derribadas}`;
     if (clave !== this._claveEstado) {
       this._claveEstado = clave;
       this._dibujarEstado({
@@ -676,6 +690,9 @@ export class Hud {
         cazas: d.cazas,
         rapidez,
         escudoCrucero: d.escudoCrucero,
+        enPlaneta,
+        altitud,
+        derribadas,
         blancoTipo: b.tipo,
         blancoDist,
         blancoVida,

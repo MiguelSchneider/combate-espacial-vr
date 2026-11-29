@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { CFG } from './config.js';
 import { caja, cilindro, esfera, extruir, colorear, fusionar } from './geom.js';
 import { BANDO_ENEMIGO } from './weapons.js';
-import { materialBlindaje, materialLuz, focos } from './materiales.js';
+import { materialBlindaje, materialBlindajeDanos, conDanos, materialLuz, focos, MAX_DANOS } from './materiales.js';
 import { azar } from './texturas.js';
 
 // --- Volúmenes de colisión del casco: [ancho(x), alto(y), fondo(z), x, y, z] --
@@ -133,6 +133,7 @@ const CERO = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _obj = new THREE.Vector3();
 const _deseo = new THREE.Vector3();
+const _local = new THREE.Vector3();
 const _frente = new THREE.Vector3();
 const _arriba = new THREE.Vector3();
 const _lateral = new THREE.Vector3();
@@ -746,19 +747,24 @@ export class Enemigos {
     escena.add(grupo);
     this.grupoCrucero = grupo;
 
-    const matCasco = materialBlindaje();
     this._matLuces = materialLuz();
+    /** Piezas con daños visibles: { nodo, u (uniformes del material), max (radio máximo de un boquete) }. */
+    this._danables = [];
 
     // Dos secciones del casco, cada una con su punto de giro propio.
     this.secciones = SECCIONES.map((def, i) => {
       const nodo = new THREE.Group();
       nodo.position.fromArray(def.centro);
       const luces = new THREE.Mesh(geoLuces(def, i), this._matLuces);
-      nodo.add(new THREE.Mesh(geoSeccion(def, i), matCasco));
+      // Cada sección tiene su material: así cada una guarda sus propios boquetes.
+      const mat = materialBlindajeDanos(1.6);
+      nodo.add(new THREE.Mesh(geoSeccion(def, i), mat));
       nodo.add(luces);
       grupo.add(nodo);
+      this._danables.push({ nodo, u: mat.danos, max: 12 });
       return {
         nodo,
+        dano: this._danables[this._danables.length - 1],
         luces,
         centro: new THREE.Vector3().fromArray(def.centro),
         deriva: new THREE.Vector3().fromArray(def.deriva),
@@ -776,16 +782,20 @@ export class Enemigos {
     );
 
     /** Lista plana de todos los módulos destructibles. */
-    this.modulos = [];
+    this._modulos = [];
 
     const gTorreta = geoTorreta();
     for (const t of TORRETAS) {
-      const malla = new THREE.Mesh(gTorreta, matCasco);
+      const mat = materialBlindajeDanos(0.9);
+      const malla = new THREE.Mesh(gTorreta, mat);
       malla.position.fromArray(t.pos);
       grupo.add(malla);
-      this.modulos.push({
+      const dano = { nodo: malla, u: mat.danos, max: 3.2 };
+      this._danables.push(dano);
+      this._modulos.push({
         tipo: 'torreta',
         malla,
+        dano,
         pos: malla.position, // el crucero está en el origen: local = mundo
         radio: CFG.torreta.radio,
         vidaMax: CFG.torreta.vida,
@@ -797,21 +807,29 @@ export class Enemigos {
     }
 
     // Generadores: cúpulas con brillo propio que late.
-    this._matGenerador = new THREE.MeshStandardMaterial({
-      color: 0x2a86b3,
-      emissive: 0x0f7fd6,
-      emissiveIntensity: 1,
-      roughness: 0.25,
-      metalness: 0.2,
-    });
+    this._matsGenerador = [];
     const gGenerador = new THREE.SphereGeometry(12, 24, 16);
     for (const g of GENERADORES) {
-      const malla = new THREE.Mesh(gGenerador, this._matGenerador);
+      const mat = conDanos(
+        new THREE.MeshStandardMaterial({
+          color: 0x2a86b3,
+          emissive: 0x0f7fd6,
+          emissiveIntensity: 1,
+          roughness: 0.25,
+          metalness: 0.2,
+        }),
+        1.3,
+      );
+      this._matsGenerador.push(mat);
+      const malla = new THREE.Mesh(gGenerador, mat);
       malla.position.fromArray(g);
       grupo.add(malla);
-      this.modulos.push({
+      const dano = { nodo: malla, u: mat.danos, max: 6 };
+      this._danables.push(dano);
+      this._modulos.push({
         tipo: 'generador',
         malla,
+        dano,
         pos: malla.position,
         radio: CFG.generador.radio,
         vidaMax: CFG.generador.vida,
@@ -820,20 +838,67 @@ export class Enemigos {
       });
     }
 
-    const puente = new THREE.Mesh(geoPuente(), matCasco);
+    const matPuente = materialBlindajeDanos(1.3);
+    const puente = new THREE.Mesh(geoPuente(), matPuente);
     puente.add(new THREE.Mesh(geoLucesPuente(), this._matLuces));
     puente.position.fromArray(PUENTE);
     grupo.add(puente);
     this.puente = {
       tipo: 'puente',
       malla: puente,
+      dano: { nodo: puente, u: matPuente.danos, max: 9 },
       pos: puente.position,
       radio: CFG.puente.radio,
       vidaMax: CFG.puente.vida,
       vida: 0,
       vivo: true,
     };
-    this.modulos.push(this.puente);
+    this._danables.push(this.puente.dano);
+    this._modulos.push(this.puente);
+  }
+
+  /**
+   * Abre (o agranda) un boquete en una pieza, en el punto de mundo indicado.
+   * Si el impacto cae sobre un boquete existente, ese crece; si no, se abre
+   * otro. Con la lista llena, crece el más cercano.
+   * @param {{nodo: THREE.Object3D, u: object, max: number}} pieza
+   * @param {THREE.Vector3} punto en coordenadas de mundo
+   * @param {number} radio radio inicial del boquete (m)
+   */
+  _abrirBoquete(pieza, punto, radio) {
+    const lista = pieza.u.uDanos.value;
+    if (lista.length === 0) return; // daños visibles desactivados en CFG.graficos
+    const n = pieza.u.uNumDanos.value;
+    _local.copy(punto);
+    pieza.nodo.worldToLocal(_local);
+
+    let cercano = -1;
+    let menor = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = lista[i];
+      const dist = Math.hypot(d.x - _local.x, d.y - _local.y, d.z - _local.z) - d.w * 0.8;
+      if (dist < menor) {
+        menor = dist;
+        cercano = i;
+      }
+    }
+    if (cercano >= 0 && (menor < 0 || n >= MAX_DANOS)) {
+      // Crece y se desplaza un poco hacia el nuevo impacto: los boquetes se alargan con las ráfagas.
+      const d = lista[cercano];
+      d.w = Math.min(pieza.max, d.w + radio * 0.14);
+      d.x += (_local.x - d.x) * 0.2;
+      d.y += (_local.y - d.y) * 0.2;
+      d.z += (_local.z - d.z) * 0.2;
+      return;
+    }
+    lista[n].set(_local.x, _local.y, _local.z, Math.min(pieza.max, radio));
+    pieza.u.uNumDanos.value = n + 1;
+  }
+
+  /** Metralla y brasas en el punto de un impacto que arranca material. */
+  _metralla(punto, escala) {
+    if (Math.random() < 0.6) this.efectos._lanzarFragmento(punto, 38, escala);
+    this.efectos.chispas(punto, 0xff9a3a, 4);
   }
 
   /**
@@ -1013,7 +1078,15 @@ export class Enemigos {
   // === Estado de la partida ================================================
 
   reiniciar() {
-    for (const m of this.modulos) {
+    this.superficie = null;
+    this.grupoCrucero.visible = true;
+    for (const d of this._danables) {
+      d.u.uNumDanos.value = 0; // casco como nuevo
+      for (const hueco of d.u.uDanos.value) hueco.w = 0;
+    }
+    this._tPersecucion = 0;
+    this._perseguidores = 0;
+    for (const m of this._modulos) {
       m.vivo = true;
       m.vida = m.vidaMax;
       m.malla.visible = true;
@@ -1062,10 +1135,35 @@ export class Enemigos {
     this._ladoHangar = 1;
   }
 
+  /**
+   * Blancos fijos del escenario actual: los módulos del crucero en órbita o
+   * las torretas de tierra en la superficie. El radar y las armas leen esto.
+   */
+  get modulos() {
+    return this.superficie ? this.superficie.torretas : this._modulos;
+  }
+
+  /**
+   * Cambia de escenario. Con una superficie (planeta.js), el crucero se
+   * oculta y queda "congelado": al volver a órbita sigue como lo dejaste.
+   * @param {import('./planeta.js').Planeta|null} superficie null = órbita
+   */
+  irA(superficie) {
+    this.superficie = superficie;
+    this.grupoCrucero.visible = !superficie;
+    for (const c of this.cazas) c.vivo = false;
+    this.mallaCazas.count = 0;
+    this._cola = 0;
+    this._tPersecucion = CFG.planeta.cazas.primera;
+    this._perseguidores = 0;
+    if (superficie) focos.uFocoPotencia.value = 0;
+    else this._pausaOleada = Math.max(this._pausaOleada, 4); // un respiro al volver
+  }
+
   /** Módulos del crucero que quedan en pie (objetivos del HUD). */
   get objetivosRestantes() {
     let n = 0;
-    for (const m of this.modulos) if (m.vivo) n++;
+    for (const m of this._modulos) if (m.vivo) n++;
     return n;
   }
 
@@ -1099,12 +1197,22 @@ export class Enemigos {
    * @returns {boolean} true si el daño se aplicó; false si lo absorbió la barrera.
    */
   danarModulo(mod, dano, punto) {
+    if (this.superficie) return this.superficie.danarTorreta(mod, dano);
     if (mod.tipo === 'puente' && this.escudoActivo) {
       if (punto) this._ondaEnBarrera(punto);
       this.alEvento('puenteBlindado');
       return false;
     }
     mod.vida -= dano;
+
+    // Daño visible: un mordisco en la pieza, entre el punto de impacto (que
+    // está en la esfera de colisión, más grande que la malla) y su centro.
+    if (punto && mod.dano) {
+      const f = mod.tipo === 'generador' ? 0.62 : 0.5;
+      _v.copy(punto).sub(mod.pos).multiplyScalar(f).add(mod.pos);
+      this._abrirBoquete(mod.dano, _v, mod.dano.max * 0.55);
+      this._metralla(_v, mod.tipo === 'torreta' ? 0.5 : 0.9);
+    }
     if (mod.vida > 0) return true;
 
     mod.vivo = false;
@@ -1115,7 +1223,7 @@ export class Enemigos {
 
     if (mod.tipo === 'generador') {
       let quedan = 0;
-      for (const m of this.modulos) if (m.tipo === 'generador' && m.vivo) quedan++;
+      for (const m of this._modulos) if (m.tipo === 'generador' && m.vivo) quedan++;
       if (quedan === 0) {
         this.escudoActivo = false;
         this.puente.radio = CFG.puente.radio;
@@ -1146,10 +1254,31 @@ export class Enemigos {
   // === Colisiones con el casco =============================================
 
   /** ¿El punto está dentro de alguna caja del casco? */
-  puntoEnCasco(p) {
+  /**
+   * @param {THREE.Vector3} p punto a comprobar
+   * @param {THREE.Vector3} [origen] punto anterior del proyectil (fuera del casco):
+   *        si se da, el impacto abre un boquete donde el disparo entra en el blindaje.
+   */
+  puntoEnCasco(p, origen) {
+    if (this.superficie) return this.superficie.impacto(p); // en tierra, el "casco" es el suelo, y se rompe
     if (this.roto) return false;
     for (let i = 0; i < this.cajas.length; i++) {
-      if (this.cajas[i].containsPoint(p)) return true;
+      const caja = this.cajas[i];
+      if (!caja.containsPoint(p)) continue;
+      if (origen) {
+        // Bisección entre el punto de fuera y el de dentro: da la superficie con ~0,5 m de error.
+        _obj.copy(origen);
+        _dir.copy(p);
+        for (let k = 0; k < 5; k++) {
+          _v.addVectors(_obj, _dir).multiplyScalar(0.5);
+          if (caja.containsPoint(_v)) _dir.copy(_v);
+          else _obj.copy(_v);
+        }
+        const seccion = this.secciones[_dir.x >= 0 ? 0 : 1];
+        this._abrirBoquete(seccion.dano, _dir, 3.4);
+        this._metralla(_obj, 0.7);
+      }
+      return true;
     }
     return false;
   }
@@ -1160,6 +1289,7 @@ export class Enemigos {
    * @returns {boolean} true si hay contacto este frame
    */
   colisionJugador(jugador, dt) {
+    if (this.superficie) return this.superficie.colisionJugador(jugador);
     if (this.roto) return false; // los restos a la deriva no colisionan
     const r = CFG.jugador.radio;
     const p = jugador.pos;
@@ -1194,9 +1324,16 @@ export class Enemigos {
   actualizar(dt, jugador) {
     this._tiempo += dt;
 
+    // En la superficie solo existen los cazas que te han seguido.
+    if (this.superficie) {
+      this._actualizarPersecucion(dt, jugador);
+      this._actualizarCazas(dt, jugador);
+      return;
+    }
+
     // Latido de los generadores.
     const latido = 0.8 + 0.5 * Math.sin(this._tiempo * 4);
-    this._matGenerador.emissiveIntensity = latido * 0.55;
+    for (const m of this._matsGenerador) m.emissiveIntensity = latido * 0.55;
     this._actualizarBarrera(dt);
     this._resplandores(latido);
 
@@ -1273,8 +1410,8 @@ export class Enemigos {
         fx.resplandor(_v, 12, f, 0.15 * f, 0.1 * f);
       }
     }
-    for (let i = 0; i < this.modulos.length; i++) {
-      const m = this.modulos[i];
+    for (let i = 0; i < this._modulos.length; i++) {
+      const m = this._modulos[i];
       if (m.tipo === 'generador' && m.vivo) {
         fx.resplandor(m.pos, 46, 0.03 * latido, 0.16 * latido, 0.3 * latido);
       }
@@ -1301,7 +1438,7 @@ export class Enemigos {
 
     // Con un solo generador la barrera pierde intensidad y parpadea.
     let generadores = 0;
-    for (const m of this.modulos) if (m.tipo === 'generador' && m.vivo) generadores++;
+    for (const m of this._modulos) if (m.tipo === 'generador' && m.vivo) generadores++;
     const objetivo = generadores >= 2 ? 1 : 0.6;
     this._fuerzaBarrera += (objetivo - this._fuerzaBarrera) * Math.min(1, dt * 3);
     u.uFuerza.value = this._fuerzaBarrera;
@@ -1367,7 +1504,7 @@ export class Enemigos {
 
     // Todo lo que quedaba en pie cae con la nave.
     for (const c of this.cazas) if (c.vivo) this._destruirCaza(c);
-    for (const m of this.modulos) {
+    for (const m of this._modulos) {
       if (!m.vivo) continue;
       m.vivo = false;
       m.malla.visible = false;
@@ -1403,8 +1540,8 @@ export class Enemigos {
     // Sin escudos, el crucero se defiende a la desesperada: más cadencia.
     const cadencia = T.cadencia * (this.escudoActivo ? 1 : T.factorSinEscudo);
 
-    for (let i = 0; i < this.modulos.length; i++) {
-      const t = this.modulos[i];
+    for (let i = 0; i < this._modulos.length; i++) {
+      const t = this._modulos[i];
       if (t.tipo !== 'torreta' || !t.vivo) continue;
       t.enfriamiento -= dt;
 
@@ -1502,6 +1639,44 @@ export class Enemigos {
     }
   }
 
+  /**
+   * En la superficie no hay hangar: los cazas entran desde arriba y por
+   * detrás, como si hubieran saltado tras de ti.
+   */
+  _actualizarPersecucion(dt, jugador) {
+    const Z = CFG.planeta.cazas;
+    if (!jugador.vivo) return;
+    this._tPersecucion -= dt;
+    if (this._tPersecucion > 0 || this.cazasVivos >= Z.max) return;
+
+    // La primera vez llega una pareja; después, de uno en uno.
+    const cantidad = this._perseguidores === 0 ? 2 : 1;
+    const K = CFG.caza;
+    let creados = 0;
+    for (const c of this.cazas) {
+      if (c.vivo || creados >= cantidad) continue;
+      c.vivo = true;
+      c.vida = K.vida;
+      c.rapidez = K.rapidezMax + 25; // llegan lanzados; ya frenarán al maniobrar
+      c.pos.copy(jugador.pos).addScaledVector(jugador.adelante, -620);
+      c.pos.x += (Math.random() - 0.5) * 320;
+      c.pos.z += (Math.random() - 0.5) * 320;
+      c.pos.y = Math.max(c.pos.y + 220, this.superficie.altura(c.pos.x, c.pos.z) + 240);
+      _m.lookAt(_v.subVectors(jugador.pos, c.pos).normalize(), CERO, _arriba.set(0, 1, 0));
+      c.quat.setFromRotationMatrix(_m);
+      c.estado = PERSEGUIR;
+      c.temporizador = 0;
+      c.desvio.randomDirection().multiplyScalar(12 + Math.random() * 18);
+      c.distRuptura = K.distRuptura * (0.7 + Math.random() * 0.9);
+      c.enfriamiento = 2 + Math.random() * 2;
+      c.rafaga = 0;
+      creados++;
+    }
+    this._perseguidores += creados;
+    this._tPersecucion = Z.intervalo;
+    if (creados > 0) this.alEvento('perseguidores', creados);
+  }
+
   // --- Cazas ---------------------------------------------------------------
 
   _iniciarEvasion(c) {
@@ -1561,7 +1736,22 @@ export class Enemigos {
 
       // --- Evitar el crucero: empuje hacia fuera si entra en su volumen ----
       const p = c.pos;
-      if (
+      if (this.superficie) {
+        // Evitar el terreno: mira el suelo bajo el morro y un poco por delante.
+        const suelo = Math.max(
+          this.superficie.altura(p.x, p.z),
+          this.superficie.altura(p.x + _frente.x * 90, p.z + _frente.z * 90),
+          this.superficie.altura(p.x + _frente.x * 200, p.z + _frente.z * 200),
+        );
+        const margen = p.y - suelo;
+        if (margen < 70) {
+          _deseo.y += (70 - margen) / 22;
+          _deseo.normalize();
+        }
+        if (margen < 8) p.y = suelo + 8; // último recurso: nunca atraviesan el suelo
+        // Recuperan su velocidad normal poco a poco tras la llegada.
+        if (c.rapidez > K.rapidezMax) c.rapidez -= 6 * dt;
+      } else if (
         !this.roto &&
         Math.abs(p.x) < ZONA_CRUCERO.x &&
         Math.abs(p.y) < ZONA_CRUCERO.y &&

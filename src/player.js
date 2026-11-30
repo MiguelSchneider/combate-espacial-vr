@@ -14,7 +14,8 @@ import * as THREE from 'three';
 import { CFG } from './config.js';
 import { caja, cilindro, esfera, viga, colorear, fusionar } from './geom.js';
 import { materialBlindaje, materialLuz } from './materiales.js';
-import { texturaConsola, texturaPantalla } from './texturas.js';
+import { texturaConsola } from './texturas.js';
+import { crearPantallasVivas } from './pantallas.js';
 
 const C = CFG.jugador;
 
@@ -153,6 +154,75 @@ function crearGeometriaCabina() {
   p.push(caja(0.03, 0.14, 0.03, -0.63, -0.37, -0.25, NEGRO, 0.35));
   p.push(caja(0.06, 0.04, 0.05, -0.63, -0.3, -0.275, ACENTO, 0.35));
 
+  // --- Carcasas de las pantallas vivas (ver PANTALLAS en pantallas.js) ---
+  for (const lado of [-1, 1]) {
+    // Instrumento redondo en cada montante: caja, bisel, brazo y cable.
+    p.push(caja(0.15, 0.15, 0.035, lado * 0.7, -0.02, -0.74, NEGRO, 0, lado * -0.8));
+    p.push(caja(0.17, 0.02, 0.05, lado * 0.7, 0.062, -0.74, GRIS, 0, lado * -0.8)); // visera
+    p.push(viga([lado * 0.72, -0.02, -0.76], [lado * 0.775, -0.06, -0.8], 0.03, OSCURO)); // brazo al montante
+    p.push(viga([lado * 0.76, -0.1, -0.79], [lado * 0.83, -0.36, -0.96], 0.012, NEGRO)); // cable
+    for (const dy of [-0.06, 0.06]) p.push(caja(0.012, 0.012, 0.012, lado * 0.752, -0.02 + dy, -0.786, GRIS_CLARO)); // tornillos
+    // Tableta inclinada sobre la consola, con su pie.
+    p.push(caja(0.215, 0.165, 0.022, lado * 0.758, -0.389, -0.407, NEGRO, -1.0, lado * -0.25));
+    p.push(caja(0.06, 0.05, 0.05, lado * 0.765, -0.425, -0.46, OSCURO));
+    // Regleta de testigos bajo el borde de la carlinga.
+    p.push(caja(0.012, 0.052, 0.63, lado * 0.853, -0.424, -0.25, NEGRO));
+  }
+  p.push(caja(0.635, 0.052, 0.02, 0, -0.2545, -0.8085, NEGRO, INCL)); // panel de avisos sobre el monitor central
+  p.push(caja(0.056, 0.216, 0.02, 0.37, -0.425, -0.717, NEGRO, INCL)); // columna de testigos junto al radar
+  p.push(caja(0.03, 0.06, 0.03, 0.37, -0.53, -0.75, OSCURO));
+  p.push(caja(0.225, 0.155, 0.022, 0, -0.608, -0.478, NEGRO, -0.9)); // pantalla del pedestal
+  p.push(caja(0.08, 0.05, 0.05, 0, -0.63, -0.53, OSCURO));
+
+  // --- Detalle fino: lo que convierte una caja en un puesto de pilotaje ---
+  const AMARILLO = 0xe8c020;
+  // Frente del salpicadero (cara hacia el piloto): relojes analógicos, pulsadores y placas.
+  const RELOJES = [-0.54, -0.34, 0.34, 0.54]; // el centro lo ocupa el pedestal
+  for (let i = 0; i < RELOJES.length; i++) {
+    const x = RELOJES[i];
+    p.push(cilindro(0.045, 0.045, 0.02, 16, x, -0.67, -0.495, GRIS_CLARO, Math.PI / 2)); // bisel
+    p.push(cilindro(0.037, 0.037, 0.022, 16, x, -0.67, -0.494, NEGRO, Math.PI / 2)); // esfera
+    p.push(caja(0.006, 0.03, 0.004, x + 0.008, -0.66, -0.482, i % 2 ? ACENTO : GRIS_CLARO, 0, 0, -0.5 + i * 0.35)); // aguja
+    p.push(caja(0.07, 0.014, 0.004, x, -0.735, -0.497, GRIS_CLARO)); // placa
+    for (let k = -1; k <= 1; k++) p.push(caja(0.018, 0.018, 0.012, x + k * 0.026, -0.775, -0.494, k === 0 ? ACENTO : GRIS)); // pulsadores
+  }
+  for (let x = -0.8; x <= 0.81; x += 0.1) p.push(caja(0.012, 0.012, 0.008, x, -0.585, -0.497, NEGRO)); // remaches
+  // Teclados en relieve sobre las consolas laterales y palancas con guarda.
+  for (const lado of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      for (let k = 0; k < 5; k++) {
+        p.push(caja(0.024, 0.012, 0.024, lado * (0.7 + i * 0.034), -0.438, -0.2 + k * 0.036, (i + k) % 5 === 0 ? ACENTO : GRIS_CLARO));
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      p.push(caja(0.012, 0.035, 0.012, lado * 0.72, -0.425, 0.05 + k * 0.05, GRIS_CLARO, 0.3)); // interruptores de palanca
+      p.push(caja(0.03, 0.02, 0.006, lado * 0.72, -0.435, 0.03 + k * 0.05, k === 1 ? 0xa3352b : OSCURO)); // guardas
+    }
+    p.push(cilindro(0.028, 0.032, 0.03, 14, lado * 0.8, -0.43, 0.1, NEGRO)); // mando giratorio grande
+    p.push(caja(0.008, 0.012, 0.03, lado * 0.8, -0.412, 0.1, GRIS_CLARO));
+    // Retrovisor en lo alto de cada montante.
+    p.push(caja(0.13, 0.06, 0.02, lado * 0.5, 0.6, -0.3, OSCURO, 0.25, lado * -0.5));
+    p.push(caja(0.115, 0.046, 0.006, lado * 0.494, 0.598, -0.289, 0xb8c4d0, 0.25, lado * -0.5));
+    p.push(viga([lado * 0.5, 0.6, -0.31], [lado * 0.565, 0.56, -0.27], 0.016, NEGRO));
+    // Conducto de aire con rejilla y manguera en la pared.
+    p.push(cilindro(0.035, 0.035, 0.03, 12, lado * 0.84, -0.6, 0.2, GRIS_CLARO, 0, 0, Math.PI / 2));
+    for (let k = -1; k <= 1; k++) p.push(caja(0.006, 0.05, 0.006, lado * 0.822, -0.6, 0.2 + k * 0.018, NEGRO));
+    p.push(viga([lado * 0.86, -0.75, 0.3], [lado * 0.62, -1.0, 0.36], 0.03, NEGRO)); // manguera al asiento
+  }
+  // Tirador de eyección entre las rodillas: amarillo con franjas negras.
+  p.push(caja(0.16, 0.03, 0.03, 0, -0.6, -0.07, AMARILLO));
+  for (const x of [-0.05, 0, 0.05]) p.push(caja(0.016, 0.032, 0.032, x, -0.6, -0.07, NEGRO));
+  for (const lado of [-1, 1]) p.push(caja(0.02, 0.07, 0.02, lado * 0.07, -0.63, -0.07, AMARILLO));
+  // Proyector del visor sobre el capó, con su lente, y brújula de respaldo.
+  p.push(caja(0.2, 0.05, 0.16, 0, -0.455, -1.07, OSCURO));
+  p.push(cilindro(0.045, 0.05, 0.03, 14, 0, -0.42, -1.07, NEGRO));
+  p.push(cilindro(0.03, 0.03, 0.012, 14, 0, -0.402, -1.07, 0x4fd8ff));
+  for (const lado of [-1, 1]) {
+    p.push(caja(0.08, 0.035, 0.1, lado * 0.52, -0.462, -1.08, PANEL)); // cajas de sensores del capó
+    p.push(cilindro(0.008, 0.008, 0.09, 6, lado * 0.52, -0.41, -1.1, GRIS_CLARO)); // antenita
+    p.push(viga([lado * 0.1, -0.45, -1.07], [lado * 0.48, -0.47, -1.08], 0.012, NEGRO)); // cableado
+  }
+
   // --- Marcos de la carlinga (dejan libre la vista frontal) ---
   const g = 0.055;
   const A = [0.86, -0.36, -1.02], B = [0.48, 0.78, -0.1], C = [0.5, 0.72, 0.95];
@@ -249,23 +319,6 @@ function crearBotoneras() {
   );
 }
 
-/** Pantallas auxiliares de las consolas laterales (una malla). */
-function crearPantallas() {
-  const partes = [];
-  for (const lado of [-1, 1]) {
-    // Centro y giro idénticos a los de su carcasa, adelantadas 1,6 cm.
-    const g = new THREE.PlaneGeometry(0.23, 0.16);
-    g.rotateY(lado * -0.5); // mismo orden de giros que `caja()`: primero Y, luego X
-    g.rotateX(-0.35);
-    g.translate(lado * 0.728 - lado * 0.0075, -0.313 + 0.0055, -0.772 + 0.013);
-    partes.push(colorear(g, 0xffffff));
-  }
-  return new THREE.Mesh(
-    fusionar(partes),
-    new THREE.MeshBasicMaterial({ map: texturaPantalla(), toneMapped: false, color: 0xcccccc }),
-  );
-}
-
 /** Tiras de LED, testigos y luces de posición: lo que hace que la cabina "esté encendida". */
 function crearLucesCabina() {
   const CIAN = 0x4fd8ff, AMBAR = 0xffa23d, ROJO = 0xff3524, VERDE = 0x3dff6a, BLANCO = 0xf2f6ff;
@@ -303,10 +356,13 @@ export class Jugador {
     const cabina = new THREE.Mesh(crearGeometriaCabina(), materialBlindaje());
     cabina.frustumCulled = false; // siempre rodea a la cámara
     this.nave.add(cabina);
-    for (const malla of [crearBotoneras(), crearPantallas(), crearLucesCabina()]) {
+    for (const malla of [crearBotoneras(), crearLucesCabina()]) {
       malla.frustumCulled = false;
       this.nave.add(malla);
     }
+    // Pantallas animadas (osciloscopio, horizonte, relojes...): una malla, un shader.
+    this._pantallas = crearPantallasVivas();
+    this.nave.add(this._pantallas);
     // Luz de ambiente de cabina: fría y de corto alcance, para que el interior
     // se lea también cuando el sol queda detrás.
     const luzCabina = new THREE.PointLight(0xa8d8ff, 0.9, 2.6, 1.6);
@@ -407,6 +463,25 @@ export class Jugador {
 
     // Las armas necesitan la matriz de mundo actualizada este mismo frame.
     this.nave.updateMatrixWorld(true);
+  }
+
+  /**
+   * Anima las pantallas de la cabina. Se llama cada frame, también en el menú.
+   * @param {number} dt
+   */
+  actualizarPantallas(dt) {
+    const u = this._pantallas.material.uniforms;
+    u.uT.value = (u.uT.value + dt) % 3600; // acotado: mantiene la precisión de los senos del shader
+    u.uVel.value = Math.max(0, Math.min(1, this.potencia));
+    u.uEscudo.value = Math.max(0, this.escudo / C.escudoMax);
+    u.uCasco.value = Math.max(0, this.casco / C.cascoMax);
+    // Actitud de la nave: de sus ejes derecha y arriba en el mundo.
+    const q = this.nave.quaternion;
+    _v.set(1, 0, 0).applyQuaternion(q);
+    const derechaY = _v.y;
+    _v.set(0, 1, 0).applyQuaternion(q);
+    u.uAlabeo.value = -Math.atan2(derechaY, _v.y);
+    u.uCabeceo.value = Math.asin(Math.max(-1, Math.min(1, this.adelante.y)));
   }
 
   /** Fracción de potencia 0..1 (para el sonido del motor). */

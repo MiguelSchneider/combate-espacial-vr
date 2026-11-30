@@ -40,7 +40,7 @@ const ESCALA = B / SUB;
 const R = P.radioChunks;
 const DIAMETRO = 2 * R + 1;
 const BORDE = N + 2; // el mapa de alturas de cada trozo lleva 1 columna de margen
-const MAX_QUADS = 6500; // caras por trozo (4 vértices cada una; < 65536 para índices de 16 bits)
+const MAX_QUADS = 8000; // caras por trozo (4 vértices cada una; < 65536 para índices de 16 bits)
 const AGUA_Y = -4; // superficie del agua, en subunidades (2 m bajo la orilla)
 const MIN_ALTURA = -6; // fondo máximo del mar, en cubos
 
@@ -117,6 +117,10 @@ const C_ADOQUIN = lin(0x8a8378);
 const C_LOSA = lin(0x4f5258);
 const C_SAETERA = lin(0x17181b);
 const C_PENDON = lin(0xb3202a);
+const C_MARMOL = lin(0xd8d4c8); // la torre del homenaje, más clara que las murallas
+const C_MUSGO = lin(0x5f7a4a);
+const C_FUEGO = lin(0xffa030);
+const C_PENDON2 = lin(0x2a4fa8);
 let C_PRADO = lin(0x6cbf3c);
 let C_BOSQUE = lin(0x3f8f2e);
 let C_HOJA = lin(0x2f7d27);
@@ -213,16 +217,22 @@ const TALADO = new Set();
 // derribar a cañonazos como cualquier otro cubo.
 //
 // Planta (en columnas, desde el centro; Chebyshev = max(|dx|, |dz|)):
-//    0..8   torre del homenaje: anillo de muros con el NÚCLEO en un pedestal
-//    9..14  patio de armas, con casas
-//   15..16  muralla almenada, con torres en esquinas, centros y puerta (al sur)
-//   19..21  foso de agua, con un puente frente a la puerta
-//   22..32  explanada: el terreno se allana y se funde con el natural
+//    0..1   aguja central: el NÚCLEO corona la torre más alta
+//    2..5   torre del homenaje, escalonada: corona con pináculos y terraza alta
+//    6..8   terraza baja con parapeto y cuatro torreones con tejado
+//    9..14  patio de armas: escalinata, casas, pozo, mercado
+//   15..16  muralla interior almenada, con torres artilladas y puerta (al sur)
+//   17..23  liza: campamento, huertos, arboleda y la avenida de estandartes
+//   24..25  muralla exterior, con bastiones y puerta
+//   28..30  foso de agua, con un puente frente a la puerta
+//   31..42  explanada: el terreno se allana y se funde con el natural
 const CAST = { activo: false, x: 0, z: 0, base: 2 };
-const CAST_MURO = 18; // hasta aquí hay estructura
-const CAST_LLANO = 23;
+const CAST_MURO = 27; // hasta aquí hay estructura
+const FOSO_0 = 28;
+const FOSO_1 = 30;
+const CAST_LLANO = 33;
 const CAST_MEZCLA = 9;
-const ALTO_PEDESTAL = 4;
+const ALTO_PEDESTAL = 14;
 
 /** Posición de las torretas del castillo: [dx, dz] de la columna que las sostiene. */
 const TORRES_CAST = [
@@ -242,28 +252,47 @@ function estructura(dx, dz) {
   const m = Math.max(ax, az);
   const almena = ((dx + dz) & 1) === 0 ? 1 : 0;
 
-  // Torre del homenaje.
+  // --- Torre del homenaje ---
   if (m <= 8) {
-    if (Math.abs(ax - 7) <= 1 && Math.abs(az - 7) <= 1) return 10 + (ax === 7 && az === 7 ? 0 : almena); // torreones
-    if (m >= 6) return 6 + (m === 8 ? almena : 0); // anillo de muros
-    if (m <= 1) return ALTO_PEDESTAL; // pedestal del núcleo
-    return 1; // suelo interior
+    if (m <= 1) return ALTO_PEDESTAL; // aguja del núcleo
+    if (m === 2) return 12; // corona (los pináculos son adorno)
+    if (Math.abs(ax - 7) <= 1 && Math.abs(az - 7) <= 1) return 11; // torreones
+    if (m <= 4) return 9; // terraza alta
+    if (m === 5) return 10 + almena; // su parapeto
+    if (m <= 7) return 5; // terraza baja
+    return dz > 0 && ax <= 1 ? 5 : 6 + almena; // parapeto, abierto donde llega la escalinata
   }
-  // Torres de esquina.
-  const ex = Math.abs(ax - 16);
-  const ez = Math.abs(az - 16);
-  if (ex <= 2 && ez <= 2) return 9 + (ex === 2 || ez === 2 ? almena : 0);
-  // Torres en el centro de los lienzos norte, este y oeste.
-  if (ax <= 2 && Math.abs(dz + 16) <= 2) return 7 + (ax === 2 || Math.abs(dz + 16) === 2 ? almena : 0);
-  if (az <= 2 && ex <= 2) return 7 + (az === 2 || ex === 2 ? almena : 0);
-  // Torres de la puerta (sur).
-  if (ax >= 2 && ax <= 4 && Math.abs(dz - 16) <= 2) return 8 + (ax !== 3 || dz !== 16 ? almena : 0);
-  // Muralla.
-  if (m === 15 || m === 16) {
-    if (dz > 0 && ax <= 1) return 0; // hueco de la puerta
-    return 5 + (m === 16 ? almena : 0);
+
+  // --- Recinto interior ---
+  if (m <= 18) {
+    const ex = Math.abs(ax - 16);
+    const ez = Math.abs(az - 16);
+    if (ex <= 2 && ez <= 2) return 11 + (ex === 2 || ez === 2 ? almena : 0); // torres de esquina
+    if (ax <= 2 && Math.abs(dz + 16) <= 2) return 9 + (ax === 2 || Math.abs(dz + 16) === 2 ? almena : 0); // torre norte
+    if (az <= 2 && ex <= 2) return 9 + (az === 2 || ex === 2 ? almena : 0); // torres este y oeste
+    if (ax >= 2 && ax <= 4 && Math.abs(dz - 16) <= 2) return 10 + (ax !== 3 || dz !== 16 ? almena : 0); // puerta
+    if (m <= 14) return dz >= 9 && dz <= 12 && ax <= 1 ? 13 - dz : 0; // patio, con la escalinata al homenaje
+    if (m <= 16) {
+      if (dz > 0 && ax <= 1) return 0; // hueco de la puerta
+      return m === 15 ? 6 : 7 + almena; // adarve y parapeto
+    }
+    return 0;
   }
-  return 0; // patio
+
+  // --- Recinto exterior ---
+  const fx = Math.abs(ax - 25);
+  const fz = Math.abs(az - 25);
+  if (fx <= 2 && fz <= 2) return 7 + (fx === 2 || fz === 2 ? almena : 0); // bastiones de esquina
+  if (ax <= 1 && Math.abs(dz + 25) <= 1) return 6 + (ax === 0 && dz === -25 ? 0 : almena); // bastión norte
+  if (az <= 1 && fx <= 1) return 6 + (az === 0 && ax === 25 ? 0 : almena); // bastiones este y oeste
+  if (Math.abs(ax - 12) <= 1 && fz <= 1) return 5 + (ax === 12 && az === 25 ? 0 : almena); // cubos intermedios
+  if (Math.abs(az - 12) <= 1 && fx <= 1) return 5 + (az === 12 && ax === 25 ? 0 : almena);
+  if (ax >= 2 && ax <= 4 && Math.abs(dz - 25) <= 1) return 7 + (ax !== 3 || dz !== 25 ? almena : 0); // puerta exterior
+  if (m === 24 || m === 25) {
+    if (dz > 0 && ax <= 1) return 0;
+    return m === 24 ? 3 : 4 + almena;
+  }
+  return 0; // liza
 }
 
 /** 1 = esquina de una casa del patio, 2 = columna ocupada por una, 0 = libre. */
@@ -288,7 +317,7 @@ function alturaNatural(ix, iz) {
   const m = Math.max(Math.abs(dx), Math.abs(dz));
   if (m > CAST_LLANO + CAST_MEZCLA) return h;
   if (m <= CAST_MURO) return CAST.base + estructura(dx, dz);
-  if (m >= 19 && m <= 21) return dz > 0 && Math.abs(dx) <= 1 ? CAST.base : -2; // foso, con su puente
+  if (m >= FOSO_0 && m <= FOSO_1) return dz > 0 && Math.abs(dx) <= 1 ? CAST.base : -2; // foso, con su puente
   if (m <= CAST_LLANO) return CAST.base;
   // Explanada: del suelo del castillo al terreno natural, poco a poco.
   return Math.round(CAST.base + (h - CAST.base) * ((m - CAST_LLANO) / CAST_MEZCLA));
@@ -477,6 +506,166 @@ function bandera(x, y, z) {
   cubo(x + 15, y + 33, z - 1, x + 20, y + 39, z + 1, C_PENDON, 1);
 }
 
+/** Cara horizontal que mira hacia abajo (el intradós de un dintel). */
+function suelo(x0, x1, y, z0, z1, rgb, s) {
+  cara(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, rgb, s, s, s, s);
+}
+
+/** Banda pegada por fuera a una pared, entre `a` y `b` a lo ancho (0..16): cornisas, vidrieras, pendones. */
+function franja(lado, x0, x1, z0, z1, y0, y1, a, b, rgb, s) {
+  if (lado === 0) paredX1(x1 + 1, y0, y1, z0 + a, z0 + b, rgb, s);
+  else if (lado === 1) paredX0(x0 - 1, y0, y1, z0 + a, z0 + b, rgb, s);
+  else if (lado === 2) paredZ1(z1 + 1, y0, y1, x0 + a, x0 + b, rgb, s);
+  else paredZ0(z0 - 1, y0, y1, x0 + a, x0 + b, rgb, s);
+}
+
+// --- Adornos del castillo (todos devuelven su altura en subunidades) ---------
+
+/** Tejado cónico por escalones, con alero, aguja dorada y banderín. `r` = semiancho de la base. */
+function tejado(x, y, z, r, teja, pendon) {
+  cubo(x - r - 2, y, z - r - 2, x + r + 2, y + 3, z + r + 2, C_TRONCO, 0.85);
+  let yy = y + 3;
+  const paso = r > 28 ? 6 : 5;
+  for (let a = r; a > 2; a -= paso) {
+    cubo(x - a, yy, z - a, x + a, yy + 7, z + a, teja, 0.88 + 0.3 * (1 - a / r));
+    yy += 7;
+  }
+  cubo(x - 1, yy, z - 1, x + 1, yy + 16, z + 1, C_ORO, 1.2);
+  cubo(x + 1, yy + 7, z - 1, x + 14, yy + 15, z + 1, pendon, 1.1);
+  cubo(x + 14, yy + 9, z - 1, x + 19, yy + 13, z + 1, pendon, 1);
+  return yy + 16 - y;
+}
+
+function pinaculo(x, y, z) {
+  cubo(x - 4, y, z - 4, x + 4, y + 16, z + 4, C_MARMOL, 1, false);
+  cubo(x - 5, y + 16, z - 5, x + 5, y + 19, z + 5, C_ORO, 1.1);
+  cubo(x - 3, y + 19, z - 3, x + 3, y + 30, z + 3, C_MARMOL, 1.08, false);
+  cubo(x - 1, y + 30, z - 1, x + 1, y + 42, z + 1, C_ORO, 1.3);
+  return 42;
+}
+
+function brasero(x, y, z) {
+  cubo(x - 1, y, z - 1, x + 1, y + 9, z + 1, C_CARBON, 1.2, false);
+  cubo(x - 3, y + 9, z - 3, x + 3, y + 11, z + 3, C_CARBON, 1.5);
+  cubo(x - 2, y + 11, z - 2, x + 2, y + 15, z + 2, C_FUEGO, 1.7);
+  cubo(x - 1, y + 15, z - 1, x + 1, y + 19, z + 1, C_VENTANA, 1.7);
+  return 19;
+}
+
+function estandarte(x, y, z, rgb) {
+  cubo(x - 1, y, z - 1, x + 1, y + 44, z + 1, C_TRONCO, 1, false);
+  cubo(x - 2, y + 44, z - 2, x + 2, y + 47, z + 2, C_ORO, 1.2);
+  cubo(x - 6, y + 40, z - 1, x + 6, y + 42, z + 1, C_TRONCO, 1.1); // travesaño
+  cubo(x - 5, y + 18, z, x + 5, y + 40, z + 1, rgb, 1.1);
+  cubo(x - 5, y + 30, z + 1, x + 5, y + 33, z + 2, C_ORO, 1.1); // franja dorada
+  cubo(x - 5, y + 14, z, x - 2, y + 18, z + 1, rgb, 1); // cola de golondrina
+  cubo(x + 2, y + 14, z, x + 5, y + 18, z + 1, rgb, 1);
+  return 47;
+}
+
+function tienda(x, y, z, rgb) {
+  cubo(x - 10, y, z - 10, x + 10, y + 6, z + 10, C_BLANCO, 0.95, false);
+  cubo(x - 11, y + 6, z - 11, x + 11, y + 9, z + 11, rgb, 1);
+  cubo(x - 8, y + 9, z - 8, x + 8, y + 13, z + 8, C_BLANCO, 1);
+  cubo(x - 5, y + 13, z - 5, x + 5, y + 17, z + 5, rgb, 1.05);
+  cubo(x - 2, y + 17, z - 2, x + 2, y + 20, z + 2, C_BLANCO, 1.05);
+  cubo(x - 1, y + 20, z - 1, x + 1, y + 28, z + 1, C_TRONCO, 1, false);
+  cubo(x + 1, y + 23, z - 1, x + 7, y + 27, z + 1, rgb, 1.1);
+  cubo(x - 3, y, z + 10, x + 3, y + 5, z + 11, C_PUERTA, 1);
+  return 28;
+}
+
+function pozo(x, y, z) {
+  cubo(x - 6, y, z - 6, x + 6, y + 5, z + 6, C_PIEDRA, 1.05);
+  techo(x - 4, x + 4, y + 6, z - 4, z + 4, C_AGUA_HONDA, 1);
+  cubo(x - 6, y + 5, z - 1, x - 4, y + 17, z + 1, C_TRONCO, 1, false);
+  cubo(x + 4, y + 5, z - 1, x + 6, y + 17, z + 1, C_TRONCO, 1, false);
+  cubo(x - 8, y + 17, z - 6, x + 8, y + 19, z + 6, C_TEJA, 1);
+  cubo(x - 8, y + 19, z - 3, x + 8, y + 21, z + 3, C_TEJA, 1.1);
+  cubo(x - 1, y + 9, z - 1, x + 1, y + 12, z + 1, C_TABLAS, 1); // cubo colgando
+  return 21;
+}
+
+function puesto(x, y, z, rgb) {
+  cubo(x - 7, y, z - 4, x + 7, y + 5, z + 4, C_TABLAS, 1);
+  cubo(x - 5, y + 5, z - 2, x - 1, y + 7, z + 2, C_FLORES[1], 1.1);
+  cubo(x + 1, y + 5, z - 2, x + 5, y + 7, z + 2, C_FLORES[0], 1.1);
+  for (const sx of [-7, 6]) {
+    for (const sz of [-6, 5]) cubo(x + sx, y, z + sz, x + sx + 1, y + 14, z + sz + 1, C_TRONCO, 1, false);
+  }
+  cubo(x - 8, y + 14, z - 7, x - 3, y + 16, z + 7, rgb, 1.05);
+  cubo(x - 3, y + 14, z - 7, x + 3, y + 16, z + 7, C_BLANCO, 1);
+  cubo(x + 3, y + 14, z - 7, x + 8, y + 16, z + 7, rgb, 1.05);
+  return 16;
+}
+
+function barriles(x, y, z) {
+  cubo(x - 5, y, z - 4, x - 1, y + 6, z, C_TRONCO, 1.05);
+  cubo(x + 1, y, z - 2, x + 5, y + 6, z + 2, C_TRONCO, 0.9);
+  cubo(x - 3, y, z + 2, x + 1, y + 5, z + 6, C_TABLAS, 1);
+  return 6;
+}
+
+function heno(x, y, z) {
+  cubo(x - 6, y, z - 5, x + 6, y + 6, z + 5, C_TRIGO, 0.95);
+  cubo(x - 4, y + 6, z - 3, x + 4, y + 10, z + 3, C_TRIGO, 1.08);
+  return 10;
+}
+
+/** Muñeco de entrenamiento con su diana. */
+function muneco(x, y, z) {
+  cubo(x - 1, y, z - 1, x + 1, y + 12, z + 1, C_TRONCO, 1, false);
+  cubo(x - 5, y + 8, z - 1, x + 5, y + 10, z + 1, C_TRONCO, 1.1);
+  cubo(x - 2, y + 12, z - 2, x + 2, y + 16, z + 2, C_TRIGO, 1.05);
+  cubo(x + 6, y, z - 4, x + 7, y + 10, z + 4, C_BLANCO, 1);
+  cubo(x + 5, y + 3, z - 2, x + 6, y + 7, z + 2, C_PENDON, 1.2);
+  return 16;
+}
+
+function catapulta(x, y, z) {
+  cubo(x - 8, y, z - 5, x + 8, y + 3, z + 5, C_TRONCO, 1);
+  for (const sx of [-9, 5]) {
+    cubo(x + sx, y, z - 7, x + sx + 4, y + 5, z - 5, C_CARBON, 1.3);
+    cubo(x + sx, y, z + 5, x + sx + 4, y + 5, z + 7, C_CARBON, 1.3);
+  }
+  cubo(x - 1, y + 3, z - 5, x + 1, y + 16, z - 3, C_TRONCO, 1.05, false);
+  cubo(x - 1, y + 3, z + 3, x + 1, y + 16, z + 5, C_TRONCO, 1.05, false);
+  cubo(x - 13, y + 14, z - 1, x + 6, y + 16, z + 1, C_TABLAS, 1.1); // brazo
+  cubo(x - 16, y + 13, z - 3, x - 12, y + 17, z + 3, C_CARBON, 1.4); // cuchara
+  cubo(x + 4, y + 6, z - 3, x + 9, y + 14, z + 3, C_PIEDRA, 1); // contrapeso
+  return 17;
+}
+
+function obelisco(x, y, z) {
+  cubo(x - 6, y, z - 6, x + 6, y + 6, z + 6, C_SILLAR2, 1);
+  cubo(x - 4, y + 6, z - 4, x + 4, y + 10, z + 4, C_SILLAR, 1);
+  cubo(x - 3, y + 10, z - 3, x + 3, y + 42, z + 3, C_SILLAR, 1.05, false);
+  cubo(x - 4, y + 42, z - 4, x + 4, y + 45, z + 4, C_ORO, 1.2);
+  cubo(x - 2, y + 45, z - 2, x + 2, y + 50, z + 2, C_FUEGO, 1.7);
+  return 50;
+}
+
+function cipres(x, y, z) {
+  cubo(x - 1, y, z - 1, x + 1, y + 5, z + 1, C_TRONCO, 1, false);
+  cubo(x - 4, y + 5, z - 4, x + 4, y + 20, z + 4, C_PINO, 1, false);
+  cubo(x - 3, y + 20, z - 3, x + 3, y + 30, z + 3, C_PINO, 1.1, false);
+  cubo(x - 1, y + 30, z - 1, x + 1, y + 37, z + 1, C_PINO, 1.2);
+  return 37;
+}
+
+/** Dintel de una puerta (de `a` a `b` sobre el suelo) y, si procede, el rastrillo a medio bajar. */
+function arcoPuerta(x0, y, z0, a, b, rastrillo, clave) {
+  cubo(x0, y + a, z0, x0 + SUB, y + b, z0 + SUB, C_SILLAR, 0.95);
+  suelo(x0, x0 + SUB, y + a, z0, z0 + SUB, C_SILLAR2, 0.6);
+  if (clave) cubo(x0 + 4, y + a + 2, z0 + SUB, x0 + 12, y + a + 12, z0 + SUB + 1, C_ORO, 1.2); // escudo dorado
+  if (rastrillo) {
+    for (let i = 0; i < 3; i++) cubo(x0 + 2 + i * 5, y + a - 22, z0 + 7, x0 + 4 + i * 5, y + a, z0 + 9, C_CARBON, 1.4, false);
+    cubo(x0, y + a - 12, z0 + 7, x0 + SUB, y + a - 10, z0 + 9, C_CARBON, 1.6);
+    cubo(x0, y + a - 22, z0 + 7, x0 + SUB, y + a - 20, z0 + 9, C_CARBON, 1.6);
+  }
+  return 0; // no cuenta como objeto: el hueco de la puerta queda libre
+}
+
 /** Saetera o ventana: un panel de 4 subunidades de ancho pegado por fuera a una pared. */
 function panel(lado, x0, x1, z0, z1, y0, y1, rgb, s) {
   const mx = (x0 + x1) >> 1;
@@ -611,6 +800,32 @@ const CIELO_FRAG = /* glsl */ `
 
 // === Temporales =============================================================
 
+// --- Minimapa ---------------------------------------------------------------
+// Una textura toroidal de MAPA_N x MAPA_N celdas (1 celda = 1 columna de
+// cubos) que la nave va rellenando con lo que sobrevuela. El HUD la dibuja
+// centrada en el jugador; aquí solo se guarda "lo ya explorado".
+const MAPA_N = 256;
+const MAPA_VER = 52; // radio, en columnas, que se descubre alrededor de la nave
+/** Desplazamientos [dx, dz] dentro del radio, de cerca a lejos: el mapa se abre en círculo. */
+const MAPA_ORDEN = (() => {
+  const lista = [];
+  for (let dz = -MAPA_VER; dz <= MAPA_VER; dz++) {
+    for (let dx = -MAPA_VER; dx <= MAPA_VER; dx++) {
+      if (dx * dx + dz * dz <= MAPA_VER * MAPA_VER) lista.push([dx, dz]);
+    }
+  }
+  lista.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]));
+  const plano = new Int8Array(lista.length * 2);
+  lista.forEach((d, i) => plano.set(d, i * 2));
+  return plano;
+})();
+/** Lineal 0..255 -> sRGB 0..255 (la paleta del terreno está en lineal). */
+const A_SRGB = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  const c = i / 255;
+  A_SRGB[i] = Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055));
+}
+
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -648,6 +863,7 @@ export class Planeta {
     this.niebla = new THREE.Fog(0xa9d0f2, R * LADO * 0.36, R * LADO - 24);
 
     this._crearTrozos();
+    this._crearMapa();
     this._crearCielo();
     this._crearNubes();
     this._crearTorretas();
@@ -714,6 +930,149 @@ export class Planeta {
         ancla: new Uint8Array(N * N), // casas: bit 0 = empieza una columna antes en X; bit 1 = en Z
         bio: new Uint8Array(N * N), // bioma de cada columna (color de los cascotes)
       });
+    }
+  }
+
+  // === Minimapa =============================================================
+
+  _crearMapa() {
+    this._mapaPix = new Uint8Array(MAPA_N * MAPA_N * 4); // RGB + alfa (255 = explorado)
+    this._mapaVisto = new Uint8Array(MAPA_N * MAPA_N);
+    const textura = new THREE.DataTexture(this._mapaPix, MAPA_N, MAPA_N, THREE.RGBAFormat);
+    textura.wrapS = THREE.RepeatWrapping;
+    textura.wrapT = THREE.RepeatWrapping;
+    textura.magFilter = THREE.NearestFilter;
+    textura.minFilter = THREE.NearestFilter;
+    textura.needsUpdate = true;
+    /** Lo que necesita el HUD para dibujar el minimapa. */
+    this.mapa = { textura, celdas: MAPA_N, metros: B };
+    this._mapaCursor = 0;
+    this._mapaX = null; // columna del jugador la última vez (null = aún sin situar)
+    this._mapaZ = 0;
+    this._mapaSucio = false;
+    this._tMapa = 0;
+  }
+
+  _reiniciarMapa() {
+    this._mapaPix.fill(0);
+    this._mapaVisto.fill(0);
+    this._mapaCursor = 0;
+    this._mapaX = null;
+    this.mapa.textura.needsUpdate = true;
+  }
+
+  /** Borra una fila o columna de la textura: lo que hubiera pertenece a otra zona del mundo. */
+  _mapaBorrar(indice, esColumna) {
+    for (let n = 0; n < MAPA_N; n++) {
+      const k = esColumna ? (n << 8) | indice : (indice << 8) | n;
+      this._mapaVisto[k] = 0;
+      this._mapaPix[k * 4 + 3] = 0;
+    }
+    this._mapaSucio = true;
+  }
+
+  /** Un trozo ha cambiado (cráteres, árboles talados): sus celdas se vuelven a leer. */
+  _mapaOlvidar(t) {
+    for (let j = 0; j < N; j++) {
+      const fila = ((t.cz * N + j) & 255) << 8;
+      for (let i = 0; i < N; i++) this._mapaVisto[fila | ((t.cx * N + i) & 255)] = 0;
+    }
+  }
+
+  /** Pinta la celda de la columna (gx, gz). Devuelve false si su trozo aún no existe. */
+  _mapaPintar(gx, gz, k) {
+    const cx = Math.floor(gx / N);
+    const cz = Math.floor(gz / N);
+    const t = this._mapa.get(clave(cx, cz));
+    if (!t || !t.listo) return false;
+    const i = gx - cx * N;
+    const j = gz - cz * N;
+    const c = j * N + i;
+    const o = (j + 1) * BORDE + i + 1;
+    const h = t.alt[o];
+    let s = 0.92 + 0.16 * hash(gx, gz, SEMILLA + 99);
+    let rgb;
+    if (h < 0) {
+      rgb = h <= -3 ? C_AGUA_HONDA : C_AGUA;
+      if (h === -2) s *= 0.85;
+    } else {
+      const dx = gx - CAST.x;
+      const dz = gz - CAST.z;
+      const m = CAST.activo ? Math.max(Math.abs(dx), Math.abs(dz)) : 99;
+      if (m <= CAST_MURO) {
+        // Castillo: se lee la planta (muros claros, patio oscuro, núcleo turquesa).
+        const est = estructura(dx, dz);
+        const ax = Math.abs(dx);
+        const az = Math.abs(dz);
+        if (est === 0) rgb = dz > 0 && ax <= 1 ? C_LOSA : m <= 16 ? C_ADOQUIN : C_PRADO;
+        else if (m <= 1) rgb = C_GEMA;
+        else if (ax === 7 && az === 7) rgb = C_TEJA2; // tejados de los torreones
+        else if (ax === 25 && az === 25) rgb = C_TEJA;
+        else if (est <= 4 && m <= 12) rgb = C_LOSA; // escalinata
+        else rgb = m <= 5 ? C_MARMOL : C_SILLAR;
+        if (est > 4) s *= 0.88 + est * 0.02;
+      } else {
+        const bioma = t.bio[c];
+        const obj = t.obj[c];
+        if (EXCAVADO.size > 0 && EXCAVADO.has(claveCol(gx, gz))) rgb = C_QUEMADO;
+        else if (obj === 31) rgb = C_TEJA;
+        else if (obj > 0) rgb = bioma === DESIERTO || bioma === ARENA ? C_CACTUS : bioma === NIEVE || bioma === TUNDRA ? C_PINO : C_HOJA;
+        else rgb = colorBioma(bioma);
+      }
+      // Relieve como en los mapas de bloques: claro si sube hacia el norte, oscuro si baja.
+      const hN = t.alt[o - BORDE];
+      if (h > hN) s *= 1.2;
+      else if (h < hN) s *= 0.78;
+    }
+    const q = k * 4;
+    const pix = this._mapaPix;
+    pix[q] = A_SRGB[Math.min(255, (rgb[0] * s) | 0)];
+    pix[q + 1] = A_SRGB[Math.min(255, (rgb[1] * s) | 0)];
+    pix[q + 2] = A_SRGB[Math.min(255, (rgb[2] * s) | 0)];
+    pix[q + 3] = 255;
+    this._mapaVisto[k] = 1;
+    return true;
+  }
+
+  /** Descubre el terreno alrededor de la nave, unas pocas celdas por frame. */
+  _actualizarMapa(dt, p) {
+    const ix = Math.floor(p.x / B);
+    const iz = Math.floor(p.z / B);
+    if (this._mapaX === null) {
+      this._mapaX = ix;
+      this._mapaZ = iz;
+    }
+    // Al avanzar, la fila/columna que entra por el lado opuesto de la textura
+    // toroidal todavía guarda terreno de hace 2 km: se borra.
+    while (this._mapaX !== ix) {
+      this._mapaX += Math.sign(ix - this._mapaX);
+      this._mapaBorrar((this._mapaX + MAPA_N / 2) & 255, true);
+    }
+    while (this._mapaZ !== iz) {
+      this._mapaZ += Math.sign(iz - this._mapaZ);
+      this._mapaBorrar((this._mapaZ + MAPA_N / 2) & 255, false);
+    }
+
+    const total = MAPA_ORDEN.length / 2;
+    let c = this._mapaCursor;
+    let pintadas = 0;
+    for (let n = 0; n < 1500 && pintadas < 140; n++) {
+      const gx = ix + MAPA_ORDEN[c * 2];
+      const gz = iz + MAPA_ORDEN[c * 2 + 1];
+      if (++c === total) c = 0;
+      const k = ((gz & 255) << 8) | (gx & 255);
+      if (this._mapaVisto[k]) continue;
+      if (this._mapaPintar(gx, gz, k)) pintadas++;
+    }
+    this._mapaCursor = c;
+    if (pintadas > 0) this._mapaSucio = true;
+
+    // La textura se sube a la GPU como mucho unas 8 veces por segundo.
+    this._tMapa -= dt;
+    if (this._mapaSucio && this._tMapa <= 0) {
+      this._mapaSucio = false;
+      this._tMapa = 0.12;
+      this.mapa.textura.needsUpdate = true;
     }
   }
 
@@ -1046,6 +1405,7 @@ export class Planeta {
     }
     this._destruidas.clear();
     this.derribadas = 0;
+    this._reiniciarMapa();
     this._levantarCastillo(); // antes de generar terreno: el castillo forma parte de él
     this._repartirNubes();
     this._recentrar(0, 0);
@@ -1325,6 +1685,7 @@ export class Planeta {
     this._actualizarCascotes(dt);
 
     this._actualizarNubes(p);
+    this._actualizarMapa(dt, p);
     this._actualizarTorretas(dt, jugador, combate);
   }
 
@@ -1640,22 +2001,38 @@ export class Planeta {
         const enCastillo = cm <= CAST_MURO;
         const est = enCastillo ? estructura(cdx, cdz) : 0;
         let cFondoCol = cFondo;
+        const acx = Math.abs(cdx);
+        const acz = Math.abs(cdz);
         if (enCastillo) {
           labio = false;
           t.bio[c] = ROCA;
           if (est === 0) {
-            cTop = tinte > 1.03 ? C_SILLAR2 : C_ADOQUIN;
-          } else if (est === 1) {
-            cTop = C_LOSA;
-          } else if (est === ALTO_PEDESTAL && cm <= 1) {
+            if (cdz > 0 && acx <= 1) cTop = tinte > 1.05 ? C_ADOQUIN : C_LOSA; // calzada de la puerta al homenaje
+            else if (cm <= 16) cTop = tinte > 1.03 ? C_SILLAR2 : C_ADOQUIN; // patio de armas
+            else {
+              // Liza: hierba, con huertos al este y al oeste y calvas de tierra.
+              t.bio[c] = PRADO;
+              cTop = C_PRADO;
+              if (acx >= 18 && acx <= 22 && acz <= 9) cTop = cdz & 1 ? C_TRIGO : C_SURCO;
+              else if (tinte > 1.075) cTop = C_TIERRA;
+            }
+          } else if (cm <= 1) {
             cTop = C_GEMA;
+          } else if (est <= 4 && cm <= 12) {
+            cTop = C_LOSA; // escalinata
+          } else if (cm <= 5) {
+            cTop = (cdx + cdz) & 1 ? C_MARMOL : C_SILLAR; // damero claro en el homenaje
+          } else if ((cm === 15 && est === 6) || (cm === 24 && est === 3)) {
+            cTop = cdx & 1 ? C_TABLAS : C_PALMA; // adarves entablados
+          } else if (cm >= 6 && cm <= 7 && est === 5) {
+            cTop = (cdx + cdz) & 1 ? C_LOSA : C_ADOQUIN; // terraza baja
           } else {
-            cTop = (cdx + cdz) & 1 ? C_SILLAR : C_SILLAR2; // damero suave en los adarves
+            cTop = (cdx + cdz) & 1 ? C_SILLAR : C_SILLAR2; // damero suave en lo alto de torres y parapetos
           }
           cLado = C_SILLAR;
           cFondoCol = C_SILLAR2;
           cLabio = cTop;
-        } else if (cm <= 21 && cm >= 19) {
+        } else if (cm <= FOSO_1 && cm >= FOSO_0) {
           cTop = C_TABLAS; // puente sobre el foso
           cLado = C_TRONCO;
           labio = false;
@@ -1700,14 +2077,39 @@ export class Planeta {
             let rgb = k === 0 ? cLado : k < 3 ? (bioma === NIEVE ? C_ROCA : cLado) : cFondoCol;
             let s = brillo * (k === 0 ? 1 : 0.92 - 0.04 * Math.min(k, 3));
             if (enCastillo) {
-              // Sillares: cada cubo de muro con su tono, y saeteras o ventanas iluminadas a tramos.
+              // Sillares: cada cubo de muro con su tono. El homenaje es de piedra
+              // clara y el pie de la muralla exterior cría musgo junto al foso.
               const tono = hash(gx * 3 + lado, gz * 3 + k, S + 150);
-              rgb = tono > 0.5 ? C_SILLAR : C_SILLAR2;
+              const alta = cm <= 5;
+              // Tres piedras: clara en el homenaje, sillar en el recinto interior y más oscura en el exterior.
+              rgb = alta ? (tono > 0.45 ? C_MARMOL : C_SILLAR) : cm >= 19 ? (tono > 0.5 ? C_SILLAR2 : C_PIEDRA) : tono > 0.5 ? C_SILLAR : C_SILLAR2;
+              if (cm >= 24 && yb <= CAST.base * SUB && tono > 0.4) rgb = C_MUSGO;
               s = (0.86 + 0.24 * tono) * (k === 0 ? 1 : 0.94);
               pared(lado, x0, x1, z0, z1, yb, ya, rgb, s);
-              if (ya - yb === SUB && k >= 1 && est >= 5 && tono > 0.62 && ((gx + gz + k) & 1) === 0) {
-                const luz = cm <= 8 && tono > 0.8; // la torre del homenaje tiene ventanas encendidas
-                panel(lado, x0, x1, z0, z1, yb + 4, ya - 3, luz ? C_VENTANA : C_SAETERA, luz ? 1.3 : 1);
+              const entero = ya - yb === SUB;
+              // Cornisa en sombra bajo lo alto de cada torre; en el homenaje, además, un filete dorado.
+              if (k === 0 && est >= 9 && entero) franja(lado, x0, x1, z0, z1, ya - 5, ya - 2, 0, SUB, C_SILLAR2, 0.62);
+              if (k === 1 && alta && entero) franja(lado, x0, x1, z0, z1, ya - 3, ya - 1, 0, SUB, C_ORO, 1.15);
+              // Paños con adorno propio: vidriera del homenaje y pendones colgados.
+              const sur = lado === 2;
+              let adorno = 0; // 1 = vidriera, 2 = pendón
+              if (sur && cdz === 5 && acx <= 1) adorno = 1;
+              else if (sur && acx === 3 && (cdz === 5 || cdz === 18 || cdz === 26)) adorno = 2;
+              else if (acx === 0 && cdz === -5 && lado === 3) adorno = 2;
+              else if (acz === 0 && ((cdx === 5 && lado === 0) || (cdx === -5 && lado === 1))) adorno = 2;
+              else if (acx === 7 && cdz === 8 && sur) adorno = 2;
+              if (adorno === 1 && entero && k >= 1 && k <= 3) {
+                const vidrio = k === 2 ? C_GEMA : acx === 0 ? C_ORO : C_PENDON2;
+                franja(lado, x0, x1, z0, z1, yb, ya, acx === 0 ? 1 : cdx < 0 ? 4 : 0, acx === 0 ? 15 : cdx < 0 ? SUB : 12, vidrio, 1.5);
+                franja(lado, x0, x1, z0, z1, yb, yb + 1, 0, SUB, C_CARBON, 1); // emplomado
+              } else if (adorno === 2 && entero && k >= 1 && k <= 4) {
+                const tela = cdz === 26 || acz === 0 ? C_PENDON2 : C_PENDON;
+                franja(lado, x0, x1, z0, z1, k === 4 ? yb + 8 : yb, ya, 3, 13, k === 2 ? C_ORO : tela, k === 2 ? 1.15 : 1.1);
+              } else if (entero && k >= 1 && est >= 5 && tono > (alta ? 0.45 : 0.62) && ((gx + gz + k) & 1) === 0) {
+                // Saeteras, y ventanas encendidas en el homenaje (con su arco).
+                const luz = cm <= 8 && tono > (alta ? 0.6 : 0.8);
+                panel(lado, x0, x1, z0, z1, yb + 4, ya - 3, luz ? C_VENTANA : C_SAETERA, luz ? 1.4 : 1);
+                if (luz && alta) franja(lado, x0, x1, z0, z1, ya - 3, ya - 2, 7, 9, C_VENTANA, 1.4);
               }
               ya = yb;
               continue;
@@ -1729,27 +2131,86 @@ export class Planeta {
           }
         }
 
-        // --- Castillo: pendones en torreones y casas en el patio ---
+        // --- Castillo: tejados, estandartes, campamento, mercado... ---
         if (cm <= CAST_LLANO) {
-          if (enCastillo && !excavada) {
-            if (est >= 10 && Math.abs(cdx) === 7 && Math.abs(cdz) === 7) bandera(x0 + 8, y, z0 + 8);
-            else if (est === 0 && cm >= 9 && cm <= 14) {
-              const kc = claveCol(gx, gz);
-              if (casaDelPatio(cdx, cdz) === 1 && !(hayTalado && TALADO.has(kc))) {
-                const alto = casa(x0, y, z0, hash(gx, gz, S + 112), hash(gx, gz, S + 113));
-                // Las casas pueden caer a caballo entre dos trozos: solo se anota lo que cabe en este.
-                for (let q = 0; q < 4; q++) {
-                  const qi = i + (q & 1);
-                  const qj = j + (q >> 1);
-                  if (qi < N && qj < N) {
-                    t.obj[qj * N + qi] = alto;
-                    t.ancla[qj * N + qi] = q;
+          const kc = claveCol(gx, gz);
+          if (!excavada && !(hayTalado && TALADO.has(kc))) {
+            const X = x0 + 8;
+            const Z = z0 + 8;
+            const azar = hash(gx, gz, S + 160);
+            let alto = 0;
+            let hayCasa = false;
+            if (!enCastillo) {
+              // Fuera de las murallas: barandillas del puente y dos obeliscos con fuego a su entrada.
+              if (cm >= FOSO_0 && cm <= FOSO_1 && acx === 1 && cdz > 0) {
+                const xb = cdx > 0 ? x1 - 2 : x0;
+                cubo(xb, y, z0, xb + 2, y + 6, z1, C_TRONCO, 1.1);
+                cubo(xb, y + 6, z0 + 6, xb + 2, y + 11, z0 + 10, C_TRONCO, 1.2);
+              } else if (acx === 3 && cdz === FOSO_1 + 2) alto = obelisco(X, y, Z);
+            } else if (est === 0) {
+              if (cdz > 0 && acx <= 1) {
+                // Puertas: dintel entre las torres, con rastrillo en la cara de fuera.
+                if (cdz === 15 || cdz === 16) arcoPuerta(x0, y, z0, 4 * SUB, 7 * SUB, cdz === 16, cdz === 16 && cdx === 0);
+                else if (cdz === 24 || cdz === 25) arcoPuerta(x0, y, z0, 3 * SUB, 5 * SUB, cdz === 25, cdz === 25 && cdx === 0);
+              } else if (cm <= 14) {
+                // Patio de armas.
+                const esCasa = casaDelPatio(cdx, cdz);
+                if (esCasa === 1) {
+                  hayCasa = true;
+                  alto = casa(x0, y, z0, hash(gx, gz, S + 112), hash(gx, gz, S + 113));
+                  // Las casas pueden caer a caballo entre dos trozos: solo se anota lo que cabe en este.
+                  for (let q = 1; q < 4; q++) {
+                    const qi = i + (q & 1);
+                    const qj = j + (q >> 1);
+                    if (qi < N && qj < N) {
+                      t.obj[qj * N + qi] = alto;
+                      t.ancla[qj * N + qi] = q;
+                    }
                   }
+                } else if (esCasa === 0) {
+                  if (cdx === -4 && cdz === 13) alto = pozo(X, y, Z);
+                  else if (acx === 3 && (cdz === 13 || cdz === 10)) alto = puesto(X, y, Z, cdx > 0 ? C_PENDON : C_PENDON2);
+                  else if (acx === 10 && acz === 10) alto = cipres(X, y, Z);
+                  else if (acx === 2 && cdz >= 9 && cdz <= 12 && (cdz & 1) === 1) alto = brasero(X, y, Z); // flanquean la escalinata
+                  else if (azar < 0.07) alto = barriles(X, y, Z);
+                  else if (azar > 0.95) alto = heno(X, y, Z);
                 }
+              } else if (cm >= 17 && cm <= 23) {
+                // Liza: avenida de estandartes, campamento al sur, arboleda al norte, huertos a los lados.
+                if (acx === 2 && cdz >= 18 && cdz <= 22 && (cdz & 1) === 0) alto = estandarte(X, y, Z, cdz === 20 ? C_PENDON2 : C_PENDON);
+                else if (cdz >= 18 && cdz <= 22 && acx >= 6 && acx <= 21 && acx % 5 === 1 && (cdz === 19 || cdz === 22)) {
+                  alto = tienda(X, y, Z, (acx + cdz) & 1 ? C_PENDON : C_PENDON2);
+                } else if (cdz === 20 && acx >= 8 && acx <= 20 && acx % 5 === 3) alto = brasero(X, y, Z); // hogueras del campamento
+                else if (cdz <= -18 && (acx & 3) === 2 && ((cdz + 64) & 1) === 0) {
+                  alto = azar > 0.5 ? roble(X, y, Z, azar, hash(gx, gz, S + 161)) : cipres(X, y, Z);
+                } else if (acx >= 18 && acx <= 22 && acz <= 9) {
+                  if (azar > 0.93) alto = heno(X, y, Z);
+                } else if (acx >= 18 && acz >= 11 && acz <= 16 && (acz & 1) === 1 && (acx & 1) === 0 && cdx < 0) alto = muneco(X, y, Z);
+                else if (acx >= 18 && acz >= 11 && acz <= 16 && azar < 0.12 && cdx > 0) alto = barriles(X, y, Z);
               }
+            } else if (acx === 7 && acz === 7) {
+              alto = tejado(X, y, Z, 26, C_TEJA2, C_PENDON); // torreones del homenaje
+            } else if (acx === 2 && acz === 2) {
+              alto = pinaculo(X, y, Z); // corona en torno al núcleo
+            } else if (acx === 25 && acz === 25) {
+              alto = tejado(X, y, Z, 31, C_TEJA, C_PENDON2); // bastiones de esquina
+            } else if ((acx === 0 && cdz === -25) || (acz === 0 && acx === 25)) {
+              alto = catapulta(X, y, Z);
+            } else if ((acx === 12 && acz === 25) || (acz === 12 && acx === 25)) {
+              alto = tejado(X, y, Z, 14, C_TEJA, C_PENDON);
+            } else if (cm === 15 && est === 6 && (cdx + cdz + 64) % 6 === 0) {
+              alto = brasero(X, y, Z); // luces del adarve interior
+            } else if (cm === 24 && est === 3 && (cdx + cdz + 64) % 8 === 0) {
+              alto = brasero(X, y, Z);
+            } else if (cm === 4 && acx === 4 && acz === 4) {
+              alto = brasero(X, y, Z); // esquinas de la terraza alta
+            } else if (cm === 6 && (acx === 0 || acz === 0)) {
+              alto = estandarte(X, y, Z, C_PENDON); // terraza baja, a los cuatro vientos
             }
+            // 31 queda reservado a las casas (así las reconoce `impacto`).
+            if (alto > 0) t.obj[c] = hayCasa ? 31 : alto === 31 ? 32 : Math.min(255, Math.ceil(alto));
           }
-          continue; // en el recinto y su explanada no crece nada
+          continue; // en el recinto y su explanada no crece nada más
         }
 
         // --- Casas ---
@@ -1823,11 +2284,11 @@ export class Planeta {
 
     // Esfera envolvente a mano (en subunidades), con margen para los árboles.
     const yBajo = Math.min(hMin * SUB, AGUA_Y);
-    const yAlto = hMax * SUB + 70;
+    const yAlto = hMax * SUB + 130; // margen para árboles, tejados y agujas
     const medio = (N * SUB) / 2;
     const semiAlto = (yAlto - yBajo) / 2;
     t.geo.boundingSphere.center.set(medio, yBajo + semiAlto, medio);
-    t.geo.boundingSphere.radius = Math.sqrt(2 * (medio + 16) * (medio + 16) + semiAlto * semiAlto);
+    t.geo.boundingSphere.radius = Math.sqrt(2 * (medio + 40) * (medio + 40) + semiAlto * semiAlto);
 
     t.malla.position.set(t.cx * LADO, 0, t.cz * LADO);
     t.malla.updateMatrix();
@@ -1837,6 +2298,7 @@ export class Planeta {
     if (t.sucio) {
       t.sucio = false;
       this._sucios--;
+      this._mapaOlvidar(t); // el minimapa vuelve a leer este trozo
     }
 
     // 4) Torreta de este trozo.

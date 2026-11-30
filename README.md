@@ -83,8 +83,23 @@ Sensibilidad, zona muerta y mano se ajustan en el bloque `control` de `src/confi
 
 ### Teclado (escritorio)
 
-`W` `S` cabeceo · `A` `D` alabeo · `Q` `E` o `←` `→` guiñada · `↑` `↓` acelerador ·
+`↑` `↓` cabeceo · `A` `D` alabeo · `Q` `E` o `←` `→` guiñada · `W` `S` acelerador ·
 `Espacio` disparo · `R` recentrar · `M` cambiar esquema · `H` hipersalto (atajo).
+
+## HUD
+
+- **Anillo alrededor de la mira**, en cuatro arcos: velocidad (izquierda), palanca de gases en
+  órbita o altura sobre el suelo en el planeta (derecha), escudo (arriba) y casco (abajo; pasa
+  a ámbar y a rojo parpadeante según baja).
+- **Pantallas vivas de la cabina** (`pantallas.js`): osciloscopio, relojes de motor, horizonte
+  artificial con el alabeo y cabeceo reales, barrido de sensores, matrices de datos y testigos.
+  Son una sola malla con un único shader, sin texturas que actualizar.
+- **Carteles**: los avisos salen arriba, en cola (ninguno pisa al anterior); las indicaciones
+  continuas («mantén el gatillo», carga del hiperimpulsor con su barra) van bajo la mira, y el
+  panel de mensajes en el centro. Todo texto se ajusta a su caja.
+- **Minimapa** (solo en el planeta, a la izquierda del salpicadero): se va descubriendo según
+  sobrevuelas el terreno, gira con tu rumbo y una flecha magenta en el borde señala siempre el
+  castillo, con su distancia. Puntos naranjas: torretas; rojos: cazas.
 
 ## Objetivo
 
@@ -103,13 +118,20 @@ Cuando el destructor se parte, un cartel da la nueva orden y la partida continú
 planeta y salta (ver más abajo). Sales del hipersalto con el morro hacia **el castillo**,
 a algo más de un kilómetro; la flecha del blanco te guía hasta él.
 
-- **El castillo** es una fortaleza de cubos: foso con puente, muralla almenada con torres en
-  las esquinas, en los lienzos y en la puerta, patio de armas con casas y, en el centro, la
-  torre del homenaje con torreones y pendones. Forma parte del terreno: es sólido y se
-  puede derribar a cañonazos, muro a muro.
+- **El castillo** es una fortaleza de cubos de más de 400 m de lado, con dos recintos:
+  - foso con puente y obeliscos de fuego, y una **muralla exterior** con bastiones de tejado
+    rojo, catapultas y puerta con rastrillo;
+  - la **liza**: avenida de estandartes, campamento de tiendas con hogueras, huertos y arboleda;
+  - la **muralla interior**, más alta, con las torres artilladas, pendones y adarves con braseros;
+  - el **patio de armas**: casas, pozo, puestos de mercado y la escalinata;
+  - la **torre del homenaje**, de piedra clara y escalonada, con cuatro torreones de tejado
+    azul, vidriera, ventanas encendidas y una corona de pináculos dorados.
+
+  Forma parte del terreno: es sólido y se puede derribar a cañonazos, muro a muro; los
+  tejados, tiendas y estandartes también caen si les disparas.
 - **9 torretas** lo defienden desde lo alto de las torres (más duras que las del resto del
   mundo). Mientras quede una en pie, el **núcleo** está cubierto por un escudo.
-- **El núcleo** es el cristal que brilla dentro de la torre del homenaje. Con el escudo
+- **El núcleo** es el cristal que corona la aguja central de la torre del homenaje. Con el escudo
   caído, destrúyelo: aparece *¡PLANETA LIBERADO!* y termina la misión.
 
 El panel muestra las torretas del castillo que quedan y si el núcleo está *BLINDADO* o

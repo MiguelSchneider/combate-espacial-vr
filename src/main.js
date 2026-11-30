@@ -81,6 +81,7 @@ const armas = new Armas(escena, efectos, sonido);
 const enemigos = new Enemigos(escena, armas, efectos);
 const hud = new Hud(jugador.nave);
 const planeta = new Planeta(escena, armas, efectos); // superficie: oculta hasta el primer salto
+hud.crearMinimapa(jugador.nave, planeta.mapa);
 const hipersalto = new Hipersalto(jugador.nave);
 entrada.rig = jugador.rigCamara; // para leer la inclinación del mando en ejes de la nave
 
@@ -293,12 +294,12 @@ function comprobarSalto(dt) {
   }
   if (!entrada.disparo && !entrada.salto) {
     cargaSalto = 0;
-    hud.aviso(texto, 0.3, CIAN);
+    hud.indicacion(texto, CIAN);
     return;
   }
   cargaSalto += dt * (entrada.salto ? 4 : 1); // la tecla H es un atajo rápido de escritorio
   const fraccion = Math.min(1, cargaSalto / CFG.salto.carga);
-  hud.aviso(`HIPERIMPULSOR ${Math.floor(fraccion * 5) * 20}%`, 0.3, CIAN);
+  hud.indicacion('HIPERIMPULSOR: CARGANDO', CIAN, fraccion);
   entrada.pulso('ambos', 0.2 + 0.5 * fraccion, 40);
   if (fraccion >= 1) iniciarSalto(!enPlaneta);
 }
@@ -468,7 +469,7 @@ renderer.xr.addEventListener('sessionend', () => {
 
 const datosHud = {
   escudo: 0, casco: 0, objetivos: 0, cazas: 0, rapidez: 0, escudoCrucero: true,
-  enPlaneta: false, altitud: 0, nucleoExpuesto: false, meta: 0,
+  potencia: 0, enPlaneta: false, altitud: 0, nucleoExpuesto: false, meta: 0,
 };
 let tAnterior = 0;
 let contactoPrevio = false;
@@ -484,7 +485,7 @@ function bucle(tiempoMs) {
   if (recentrarEn > 0 && --recentrarEn === 0) recentrar();
   if (entrada.recentrarPulsado) recentrar();
   // Mientras se mantiene el agarre, la palanca está suelta: se avisa en el HUD.
-  if (entrada.embragado && estado === JUGANDO) hud.aviso('PALANCA SUELTA: RECOLOCA LA MANO', 0.25, '#7fe9ff');
+  if (entrada.embragado && estado === JUGANDO) hud.indicacion('PALANCA SUELTA: RECOLOCA LA MANO', '#ffd27a');
 
   switch (estado) {
     case MENU:
@@ -551,6 +552,7 @@ function bucle(tiempoMs) {
   if (enPlaneta) planeta.actualizar(dt, jugador, estado === JUGANDO);
 
   efectos.actualizar(dt, jugador.pos);
+  jugador.actualizarPantallas(dt);
 
   datosHud.escudo = jugador.escudo;
   datosHud.casco = jugador.casco;
@@ -561,9 +563,11 @@ function bucle(tiempoMs) {
   if (enPlaneta) datosHud.altitud = jugador.pos.y - planeta.altura(jugador.pos.x, jugador.pos.z);
   datosHud.cazas = enemigos.cazasVivos;
   datosHud.rapidez = jugador.rapidez;
+  datosHud.potencia = (entrada.acelerador + 1) / 2; // posición de la palanca de gases
   datosHud.escudoCrucero = enemigos.escudoActivo;
   hud.actualizarRadar(jugador, enemigos); // antes: elige el blanco que pinta actualizar()
   hud.actualizar(dt, datosHud);
+  hud.actualizarMinimapa(enPlaneta && estado !== MENU, jugador, planeta, enemigos);
 
   sonido.actualizar(jugador, enemigos, estado !== MENU);
   if (estado === JUGANDO || estado === VICTORIA) sonido.ajustarMotor(jugador.potencia);

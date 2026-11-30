@@ -264,14 +264,16 @@ export class Entrada {
 
     // --- Teclado (escritorio) ---------------------------------------------
     const t = this._teclas;
-    if (t.has('KeyS')) cabeceo += 1;
-    if (t.has('KeyW')) cabeceo -= 1;
+    // Cursores: cabeceo (↑ baja el morro, como empujar la palanca) y guiñada.
+    // W / S: acelerador y freno.
+    if (t.has('ArrowDown')) cabeceo += 1;
+    if (t.has('ArrowUp')) cabeceo -= 1;
     if (t.has('KeyD')) alabeo += 1;
     if (t.has('KeyA')) alabeo -= 1;
     if (t.has('KeyE') || t.has('ArrowRight')) guinada += 1;
     if (t.has('KeyQ') || t.has('ArrowLeft')) guinada -= 1;
-    if (t.has('ArrowUp')) acelerador += 1;
-    if (t.has('ArrowDown')) acelerador -= 1;
+    if (t.has('KeyW')) acelerador += 1;
+    if (t.has('KeyS')) acelerador -= 1;
     if (t.has('Space') || t.has('Enter')) disparo = true;
     if (t.has('KeyR')) recentrar = true;
     if (t.has('KeyM')) cambioModo = true;
